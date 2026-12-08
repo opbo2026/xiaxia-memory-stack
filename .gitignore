@@ -1,0 +1,21 @@
+# dependencies
+node_modules/
+
+# build artifacts that are reproducible from source
+plugin/dist/*.map
+*.tgz
+
+# local env / secrets
+.env
+.env.*
+*.local
+
+# editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# logs
+*.log
+npm-debug.log*

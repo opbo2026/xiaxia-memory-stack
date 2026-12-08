@@ -1,0 +1,65 @@
+{
+  "id": "xiaxia-memory-stack",
+  "name": "Xiaxia Memory Stack",
+  "description": "Query the four self-hosted long-term memory layers (L1 file core, L2 FTS5 experience store, L3 MySQL authority store, L4 Qdrant vectors + cold archive) that sit alongside OpenClaw's official memory stack. Read-only.",
+  "version": "0.1.0",
+  "license": "MIT",
+  "homepage": "https://github.com/OWNER/xiaxia-memory-stack",
+  "keywords": [
+    "memory",
+    "knowledge",
+    "recall",
+    "lessons",
+    "qdrant",
+    "mysql",
+    "fts5"
+  ],
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "workspaceRoot": {
+        "type": "string",
+        "description": "Workspace root holding the L1 memory files. Defaults to the agent workspace."
+      },
+      "mysqlBin": {
+        "type": "string",
+        "description": "Path to the mysql.exe client. Defaults to 'mysql' on PATH."
+      },
+      "mysqlHost": {
+        "type": "string",
+        "description": "MySQL host. Default 127.0.0.1."
+      },
+      "mysqlPort": {
+        "type": "string",
+        "description": "MySQL port. Default 3306."
+      },
+      "mysqlUser": {
+        "type": "string",
+        "description": "MySQL user. Default root."
+      },
+      "mysqlDatabase": {
+        "type": "string",
+        "description": "MySQL database. Default ai_memory."
+      },
+      "qdrantUrl": {
+        "type": "string",
+        "description": "Qdrant base URL. Default http://127.0.0.1:6333."
+      },
+      "qdrantCollection": {
+        "type": "string",
+        "description": "Qdrant collection for historical session vectors. Default l3_memories_recent."
+      }
+    }
+  },
+  "activation": {
+    "onStartup": true
+  },
+  "contracts": {
+    "tools": [
+      "memory_layers",
+      "memory_authority_search",
+      "memory_experience_search",
+      "memory_stack_report"
+    ]
+  }
+}
