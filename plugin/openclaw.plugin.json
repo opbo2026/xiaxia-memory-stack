@@ -4,7 +4,7 @@
   "description": "Query the four self-hosted long-term memory layers (L1 file core, L2 FTS5 experience store, L3 MySQL authority store, L4 Qdrant vectors + cold archive) that sit alongside OpenClaw's official memory stack. Read-only.",
   "version": "0.1.0",
   "license": "MIT",
-  "homepage": "https://github.com/OWNER/xiaxia-memory-stack",
+  "homepage": "https://github.com/opbo2026/xiaxia-memory-stack",
   "keywords": [
     "memory",
     "knowledge",
