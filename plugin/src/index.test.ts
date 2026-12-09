@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -7,6 +8,7 @@ import {
   boundResult,
   buildAuthorityQuery,
   isInsideWorkspace,
+  resolveWorkspaceRoot,
   mysqlConnection,
   mysqlArgs,
   mysqlEnv,
@@ -171,6 +173,59 @@ describe("mysql credential and timeout handling", () => {
   });
 });
 
+describe("vector search surface", () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+
+  it("never pulls vectors and never writes points", () => {
+    const source = readFileSync(path.join(here, "index.ts"), "utf8");
+    expect(source).toContain("with_vector: false");
+    expect(source).toContain("/points/query");
+    expect(source).not.toContain("/points/upsert");
+    expect(source).not.toContain("/points/delete");
+    expect(source).not.toMatch(/method:\s*"(PUT|DELETE)"/);
+  });
+
+  it("restricts the payload field to a fixed list", () => {
+    const source = readFileSync(path.join(here, "index.ts"), "utf8");
+    expect(source).toContain('"text_preview", "value", "source_role", "channel", "msg_timestamp"');
+    expect(source).toContain("Unsupported payload field");
+  });
+});
+
+describe("workspace root resolution", () => {
+  it("prefers the explicit plugin config", () => {
+    expect(resolveWorkspaceRoot({ workspaceRoot: "C:\\tmp\\ws" })).toBe("C:\\tmp\\ws");
+  });
+
+  it("falls back to the operator workspace env var", () => {
+    const previous = process.env.OPENCLAW_WORKSPACE_DIR;
+    process.env.OPENCLAW_WORKSPACE_DIR = "C:\\tmp\\env-ws";
+    try {
+      expect(resolveWorkspaceRoot({})).toBe("C:\\tmp\\env-ws");
+    } finally {
+      if (previous === undefined) delete process.env.OPENCLAW_WORKSPACE_DIR;
+      else process.env.OPENCLAW_WORKSPACE_DIR = previous;
+    }
+  });
+
+  it("does not mistake the gateway state directory for the agent workspace", () => {
+    const previousEnv = process.env.OPENCLAW_WORKSPACE_DIR;
+    const previousCwd = process.cwd();
+    delete process.env.OPENCLAW_WORKSPACE_DIR;
+    const fixture = mkdtempSync(path.join(tmpdir(), "stack-root-"));
+    try {
+      // A state directory: no memory/, no AGENTS.md, but a workspace/ inside.
+      mkdirSync(path.join(fixture, "workspace", "memory"), { recursive: true });
+      process.chdir(fixture);
+      expect(resolveWorkspaceRoot({})).toBe(path.join(fixture, "workspace"));
+    } finally {
+      process.chdir(previousCwd);
+      if (previousEnv !== undefined) process.env.OPENCLAW_WORKSPACE_DIR = previousEnv;
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("manifest conformance", () => {
   // ClawHub flags `manifest-unknown-fields` when a manifest carries top-level
   // fields the OpenClaw PluginManifest schema does not define. npm-only
@@ -226,6 +281,20 @@ describe("manifest conformance", () => {
     const manifest = JSON.parse(readFileSync(path.join(here, "..", "openclaw.plugin.json"), "utf8"));
     const pkg = JSON.parse(readFileSync(path.join(here, "..", "package.json"), "utf8"));
     expect(manifest.version).toBe(pkg.version);
+  });
+
+  it("declares every registered tool in contracts.tools", () => {
+    // OpenClaw discovers tool ownership from contracts.tools; a tool that is
+    // missing there is never exposed to the agent (memory_vector_search was
+    // silently invisible because of exactly this).
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const manifest = JSON.parse(readFileSync(path.join(here, "..", "openclaw.plugin.json"), "utf8"));
+    const source = readFileSync(path.join(here, "index.ts"), "utf8");
+    const registered = Array.from(source.matchAll(/name:\s*"(memory_[a-z_]+)"/g)).map((m) => m[1]);
+    expect(registered.length).toBeGreaterThanOrEqual(6);
+    for (const name of registered) {
+      expect(manifest.contracts.tools).toContain(name);
+    }
   });
 });
 

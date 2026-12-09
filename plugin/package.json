@@ -1,6 +1,6 @@
 {
   "name": "openclaw-plugin-xiaxia-memory-stack",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "type": "module",
   "private": false,
   "scripts": {

@@ -141,6 +141,20 @@ const keyInject = await call("memory_key_lookup", { key: "'; DROP TABLE memories
 show("key lookup injection payload", JSON.stringify(keyInject), 300);
 check("key lookup injection returns no rows", keyInject?.rowCount === 0, `rowCount=${keyInject?.rowCount}`);
 
+// 14. L4 vector payload search.
+const vecObj = await call("memory_vector_search", { text: "小夏", limit: 5 });
+show("memory_vector_search", JSON.stringify(vecObj), 400);
+check("vector search returns points", (vecObj?.rows?.length ?? 0) > 0, `rowCount=${vecObj?.rowCount}`);
+check("vector search limit respected", (vecObj?.rows?.length ?? 0) <= 5);
+
+// 15. vector search rejects an unsupported payload field.
+const vecBad = await call("memory_vector_search", { text: "x", field: "vector" });
+check("vector search rejects unknown field", vecBad?.ok === false, String(vecBad?.error).slice(0, 120));
+
+// 16. vector search rejects an empty query.
+const vecEmpty = await call("memory_vector_search", { text: "  " });
+check("vector search rejects empty text", vecEmpty?.ok === false, String(vecEmpty?.error).slice(0, 120));
+
 const failed = checks.filter((c) => !c.ok);
 console.log(`\n=== ${checks.length - failed.length}/${checks.length} checks passed ===`);
 if (failed.length) {

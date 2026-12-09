@@ -2,6 +2,20 @@ import { AUTHORITY_TABLE_SPECS, DEFAULT_ALLOWED_TABLES, buildAuthorityQuery, typ
 export { AUTHORITY_TABLE_SPECS, DEFAULT_ALLOWED_TABLES, buildAuthorityQuery };
 export type { AuthorityFilter };
 /**
+ * Resolve the agent workspace root that holds the L1/L2 files.
+ *
+ * Priority:
+ *   1. explicit plugin config `workspaceRoot`
+ *   2. OPENCLAW_WORKSPACE_DIR (the operator's documented workspace override)
+ *   3. process.cwd() — but only when it actually looks like an agent
+ *      workspace. A Gateway process usually runs from the state directory
+ *      (~/.openclaw), which is NOT the workspace, so that fallback is
+ *      deliberately rejected unless the directory holds memory/AGENTS.md.
+ */
+export declare function resolveWorkspaceRoot(config: {
+    workspaceRoot?: string;
+}): string;
+/**
  * Builds the environment for the MySQL client.
  *
  * The password is handed over through MYSQL_PWD so it never shows up in the

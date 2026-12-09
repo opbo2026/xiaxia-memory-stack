@@ -11,6 +11,38 @@ const exec = promisify(execFile);
 function nowIso() {
     return new Date().toISOString();
 }
+/**
+ * Resolve the agent workspace root that holds the L1/L2 files.
+ *
+ * Priority:
+ *   1. explicit plugin config `workspaceRoot`
+ *   2. OPENCLAW_WORKSPACE_DIR (the operator's documented workspace override)
+ *   3. process.cwd() — but only when it actually looks like an agent
+ *      workspace. A Gateway process usually runs from the state directory
+ *      (~/.openclaw), which is NOT the workspace, so that fallback is
+ *      deliberately rejected unless the directory holds memory/AGENTS.md.
+ */
+export function resolveWorkspaceRoot(config) {
+    const configured = typeof config.workspaceRoot === "string" ? config.workspaceRoot.trim() : "";
+    if (configured) {
+        return configured;
+    }
+    const fromEnv = (process.env.OPENCLAW_WORKSPACE_DIR ?? "").trim();
+    if (fromEnv) {
+        return fromEnv;
+    }
+    const cwd = process.cwd();
+    if (existsSync(path.join(cwd, "memory")) || existsSync(path.join(cwd, "AGENTS.md"))) {
+        return cwd;
+    }
+    // A Gateway started from the state directory (~/.openclaw) keeps the agent
+    // workspace in its `workspace/` subdirectory.
+    const sibling = path.join(cwd, "workspace");
+    if (existsSync(path.join(sibling, "memory")) || existsSync(path.join(sibling, "AGENTS.md"))) {
+        return sibling;
+    }
+    return cwd;
+}
 async function safeStat(target) {
     try {
         const s = await stat(target);
@@ -321,7 +353,7 @@ export default defineToolPlugin({
             parameters: Type.Object({}),
             async execute(_params, config, context) {
                 context.signal?.throwIfAborted();
-                const root = config.workspaceRoot ?? process.cwd();
+                const root = resolveWorkspaceRoot(config);
                 const l1Files = ["MEMORY.md", "USER.md", "AGENTS.md", "SOUL.md", "IDENTITY.md"].map((f) => path.join(root, f));
                 const l1Detail = l1Files.filter((f) => existsSync(f)).map((f) => path.basename(f));
                 const l2Candidates = [
@@ -495,6 +527,71 @@ export default defineToolPlugin({
             },
         }),
         tool({
+            name: "memory_vector_search",
+            label: "Vector Memory Search",
+            description: "Search the L4 Qdrant vector collection by payload text (the embedded historical session " +
+                "memories). Read-only: it uses a filtered query against the configured collection and " +
+                "never writes points.",
+            parameters: Type.Object({
+                text: Type.String({ description: "Text to match in the stored payload." }),
+                field: Type.Optional(Type.String({
+                    description: "Payload field to match: text_preview (default), value, source_role, channel or msg_timestamp.",
+                })),
+                limit: Type.Optional(Type.Number({ description: "Max points to return. Default 10, maximum 50." })),
+            }),
+            async execute({ text, field, limit }, config, context) {
+                context.signal?.throwIfAborted();
+                const needle = String(text ?? "").trim();
+                if (needle.length === 0) {
+                    return { ok: false, error: "text must not be empty" };
+                }
+                const allowedFields = ["text_preview", "value", "source_role", "channel", "msg_timestamp"];
+                const target = (field ?? "text_preview").toLowerCase();
+                if (!allowedFields.includes(target)) {
+                    return {
+                        ok: false,
+                        error: `Unsupported payload field "${field}". Allowed: ${allowedFields.join(", ")}.`,
+                    };
+                }
+                const qurl = (config.qdrantUrl ?? "http://127.0.0.1:6333").replace(/\/$/, "");
+                const coll = config.qdrantCollection ?? "l3_memories_recent";
+                const capped = Math.min(Math.max(limit ?? 10, 1), 50);
+                const filter = { must: [{ key: target, match: { text: needle.slice(0, 200) } }] };
+                let points = [];
+                try {
+                    const res = await fetch(`${qurl}/collections/${encodeURIComponent(coll)}/points/query`, {
+                        method: "POST",
+                        signal: context.signal,
+                        headers: { "content-type": "application/json" },
+                        body: JSON.stringify({ filter, limit: capped, with_payload: true, with_vector: false }),
+                    });
+                    if (!res.ok) {
+                        return { ok: false, error: `qdrant returned HTTP ${res.status}` };
+                    }
+                    const body = (await res.json());
+                    points = body?.result?.points ?? [];
+                }
+                catch (err) {
+                    return { ok: false, error: `qdrant unreachable: ${err.message}` };
+                }
+                const keys = ["id", "text_preview", "value", "source_role", "channel", "msg_timestamp"];
+                const rows = points.map((p) => {
+                    const pl = (p.payload ?? {});
+                    return keys.map((k) => (k === "id" ? String(p.id) : String(pl[k] ?? "")));
+                });
+                const bounded = boundResult(keys, rows, capped);
+                return {
+                    ok: true,
+                    collection: coll,
+                    field: target,
+                    rowCount: bounded.rowCount,
+                    columns: bounded.columns,
+                    rows: bounded.rows,
+                    truncated: bounded.truncated,
+                };
+            },
+        }),
+        tool({
             name: "memory_key_lookup",
             label: "Authority Key Lookup",
             description: "Look up authoritative L3 rows by key name (exact or substring), optionally restricted " +
@@ -560,7 +657,7 @@ export default defineToolPlugin({
             }),
             async execute({ query, limit }, config, context) {
                 context.signal?.throwIfAborted();
-                const root = config.workspaceRoot ?? process.cwd();
+                const root = resolveWorkspaceRoot(config);
                 // The store is found at a fixed set of locations inside the workspace.
                 // There is deliberately no caller-supplied path: pointing the search at
                 // an arbitrary SQLite file would expose that file's contents.

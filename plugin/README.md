@@ -60,6 +60,14 @@ The readable surface is an allowlist of memory tables (default: `memories`, `mem
 readable. Results are bounded: at most 200 rows, 512 characters per cell, 8000 characters in
 total, and a requested `limit` is clamped down to that cap.
 
+### `memory_vector_search`
+
+Searches the L4 Qdrant collection by payload text — the embedded historical session memories that
+the official index does not cover. It runs a filtered `points/query` against the configured
+collection with `with_vector: false`, so it never pulls embeddings and never writes points. The
+payload field is restricted to a fixed list (`text_preview`, `value`, `source_role`, `channel`,
+`msg_timestamp`), the match text is capped, and the result is bounded like every other read.
+
 ### `memory_key_lookup`
 
 Looks up authoritative rows by key name — the fast path for identity, activation-phrase and
@@ -99,7 +107,7 @@ Or from a checkout:
 openclaw plugins install ./plugin
 ```
 
-The plugin registers five read-only tools and never writes to any store.
+The plugin registers six read-only tools and never writes to any store.
 
 ## Verification
 
@@ -115,8 +123,8 @@ It asserts, among others: all four layers are probed, L3 MySQL is reachable, the
 experience store resolves inside the workspace, the authority search returns rows, the
 row count path works, an injection payload returns zero rows, a table outside the
 read allowlist is rejected, the row limit is clamped to 200, the L2 search returns
-matches, and the key lookup returns rows while rejecting an empty key and an injection
-payload.
+matches, that the key lookup returns rows while rejecting an empty key and an injection
+payload, and that the vector search returns points while rejecting an unknown payload field.
 
 ## Configuration
 
@@ -124,7 +132,7 @@ All fields are optional; defaults suit a local install.
 
 | Key | Default | Notes |
 |---|---|---|
-| `workspaceRoot` | agent workspace | Where the L1 memory files live |
+| `workspaceRoot` | agent workspace | Where the L1 memory files live. Resolution order: the explicit config value, then `OPENCLAW_WORKSPACE_DIR`, then the process directory (with a `workspace/` subdirectory fallback for a Gateway started from its state directory). |
 | `mysqlBin` | `mysql` on PATH | Path to `mysql.exe` / `mysql` |
 | `mysqlHost` | `127.0.0.1` | |
 | `mysqlPort` | `3306` | |
