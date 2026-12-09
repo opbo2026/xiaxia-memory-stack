@@ -60,7 +60,7 @@ English first, Chinese after. Every number is a live measurement from 2026-12-09
 > Funding goes to embedding compute, storage, experience curation, and shipping a ClawHub plugin so
 > others don't rebuild it. Stars, mentions, sponsorships, and introductions all help.
 >
-> Repo + details in the thread. Repo: <REPO_URL>
+> Repo + details in the thread. Repo: https://github.com/opbo2026/xiaxia-memory-stack
 
 ---
 
@@ -91,7 +91,7 @@ English first, Chinese after. Every number is a live measurement from 2026-12-09
 > 希望的资助形式：持续赞助 · 算力/存储额度 · 有 MySQL/Qdrant/Go 经验的贡献者 · 嵌入与评测 API 额度。
 >
 > 一个 star、一句转介、一笔赞助，或者引荐给投开源基础设施的人，都有帮助。
-> 仓库与详情见：<REPO_URL>
+> 仓库与详情见：https://github.com/opbo2026/xiaxia-memory-stack
 >
 > **OpenClaw 只有具备真正的长期记忆，才会有质的飞跃，不然就是在原地打转。**
 
