@@ -55,6 +55,81 @@ async function run(cmd: string, args: string[], timeout = 8000): Promise<{ ok: b
   }
 }
 
+/**
+ * Read-only SQL gate for memory_authority_search.
+ *
+ * A prefix check (`/^select/`) is not enough: MySQL's client accepts stacked
+ * statements ("SELECT 1; DROP TABLE t"), comment-delimited keywords
+ * (MySQL version-condition comments), and INTO OUTFILE / FOR UPDATE clauses
+ * that write.
+ * This gate strips comments, rejects stacked statements, allowlists the leading
+ * keyword, and blacklists every write-capable keyword before the statement is
+ * ever handed to the client. The session is additionally opened read-only by
+ * the caller, so a bypass here is not the only line of defence.
+ */
+const FORBIDDEN_SQL = [
+  /\binsert\b/i,
+  /\bupdate\b/i,
+  /\bdelete\b/i,
+  /\bdrop\b/i,
+  /\btruncate\b/i,
+  /\balter\b/i,
+  /\bcreate\b/i,
+  /\breplace\b/i,
+  /\brename\b/i,
+  /\bgrant\b/i,
+  /\brevoke\b/i,
+  /\bset\b/i,
+  /\bcall\b/i,
+  /\bdo\b/i,
+  /\bhandler\b/i,
+  /\bload\b/i,
+  /\binto\b/i,
+  /\bfor\s+update\b/i,
+  /\block\s+in\s+share\s+mode\b/i,
+  /\bfor\s+share\b/i,
+  /\boutfile\b/i,
+  /\bdumpfile\b/i,
+  /\bload_file\b/i,
+  /\bsleep\b/i,
+  /\bbenchmark\b/i,
+];
+
+export function stripSqlComments(sql: string): string {
+  return sql
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/--[^\n]*/g, " ")
+    .replace(/#[^\n]*/g, " ");
+}
+
+/**
+ * Returns null when the statement is a single read-only SELECT/WITH, otherwise
+ * a human-readable reason it was rejected.
+ */
+export function rejectNonReadOnlySql(sql: string): string | null {
+  // MySQL executes the body of version-condition comments ("/*! ... */"), so a
+  // statement containing one cannot be reasoned about safely. Reject it whole.
+  if (/\/\*!/.test(sql)) {
+    return "MySQL version-condition comments are not permitted; this tool is read-only.";
+  }
+  const cleaned = stripSqlComments(sql).trim().replace(/;\s*$/, "");
+  if (cleaned.length === 0) {
+    return "Empty statement.";
+  }
+  if (cleaned.includes(";")) {
+    return "Multiple statements are not permitted; this tool is read-only.";
+  }
+  if (!/^(select|with)\b/i.test(cleaned)) {
+    return "Only SELECT statements are permitted; this tool is read-only.";
+  }
+  for (const pattern of FORBIDDEN_SQL) {
+    if (pattern.test(cleaned)) {
+      return `Statement contains a write-capable keyword (${pattern.source}) and was rejected; this tool is read-only.`;
+    }
+  }
+  return null;
+}
+
 export default defineToolPlugin({
   id: "xiaxia-memory-stack",
   name: "Xiaxia Memory Stack",
@@ -211,13 +286,14 @@ export default defineToolPlugin({
       }),
       async execute({ sql, limit }, config, context) {
         context.signal?.throwIfAborted();
-        const trimmed = sql.trim();
-        if (!/^select\b/i.test(trimmed)) {
+        const rejected = rejectNonReadOnlySql(sql);
+        if (rejected) {
           return {
             ok: false,
-            error: "Only SELECT statements are permitted; this tool is read-only.",
+            error: rejected,
           };
         }
+        const trimmed = stripSqlComments(sql).trim().replace(/;\s*$/, "");
         const mysqlBin = config.mysqlBin ?? "mysql";
         const host = config.mysqlHost ?? "127.0.0.1";
         const port = config.mysqlPort ?? "3306";
@@ -225,7 +301,16 @@ export default defineToolPlugin({
         const db = config.mysqlDatabase ?? "ai_memory";
         const capped = Math.min(Math.max(limit ?? 50, 1), 500);
         const withLimit = /\blimit\b/i.test(trimmed) ? trimmed : `${trimmed} LIMIT ${capped}`;
-        const res = await run(mysqlBin, ["-h", host, "-P", port, "-u", user, "-B", "--column-names", db, "-e", withLimit], 20000);
+        const res = await run(
+          mysqlBin,
+          [
+            "-h", host, "-P", port, "-u", user, "-B", "--column-names", db,
+            // Session-level read-only backstop, independent of the SQL gate above.
+            "--init-command=SET SESSION TRANSACTION READ ONLY",
+            "-e", withLimit,
+          ],
+          20000,
+        );
         if (!res.ok) {
           return { ok: false, error: res.out.slice(0, 500) };
         }
