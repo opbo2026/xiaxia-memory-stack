@@ -32,7 +32,8 @@ rules.
 
 There is one writer for OpenClaw's curated core: official `dreaming consolidation`. L3 is a
 **sidecar retrieval store**, not a second writer. So every tool here is read-only, and
-`memory_authority_search` rejects anything that is not a `SELECT`.
+`memory_authority_search` does not accept SQL at all: the caller describes a query with a
+table, columns and typed filters, and the plugin builds the read-only `SELECT` itself.
 
 ## Tools
 
@@ -43,15 +44,21 @@ Use this first to see what this host actually has.
 
 ### `memory_authority_search`
 
-Runs a `SELECT` against the L3 MySQL authority store via the `mysql` client, with the statement
-sent over stdin so it never appears in a process command line.
-`INSERT` / `UPDATE` / `DELETE` are rejected by the tool itself, not just by convention; the
-session is additionally opened `SET SESSION TRANSACTION READ ONLY`.
+Queries the L3 MySQL authority store with a **structured, parameterized** query. There is no
+free-form SQL parameter: you pick a `table`, optionally a list of `columns`, a list of typed
+`filters` (`column` / `op` in `eq, ne, gt, gte, lt, lte, like` / `value`), a free-text `text`
+substring, `orderBy` / `direction`, `limit`, or `count` for a row count. The plugin builds the
+`SELECT` from a fixed column catalogue, so identifiers can only ever come from that catalogue
+and values are encoded as hex literals — there is no path from the caller's input to arbitrary
+SQL. The statement is sent to the `mysql` client over stdin so it never appears in a process
+command line, the client runs with `--binary-mode` (no backslash commands), and the session is
+opened `SET SESSION TRANSACTION READ ONLY` as an independent backstop.
+
 The readable surface is an allowlist of memory tables (default: `memories`, `memories_v`,
 `structured_memory`, `self_thoughts`, `self_inquiries`, `goal_tasks`, `goals`, `skills_used`,
 `lesson_audit`, `compaction_summaries`) — transcripts, screenshots and tool-call logs are not
 readable. Results are bounded: at most 200 rows, 512 characters per cell, 8000 characters in
-total, and a user supplied `LIMIT` is clamped down to that cap.
+total, and a requested `limit` is clamped down to that cap.
 
 ### `memory_experience_search`
 

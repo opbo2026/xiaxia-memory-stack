@@ -5,6 +5,8 @@ import { promisify } from "node:util";
 import { stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { AUTHORITY_TABLE_SPECS, DEFAULT_ALLOWED_TABLES, buildAuthorityQuery, } from "./authority.js";
+export { AUTHORITY_TABLE_SPECS, DEFAULT_ALLOWED_TABLES, buildAuthorityQuery };
 const exec = promisify(execFile);
 function nowIso() {
     return new Date().toISOString();
@@ -73,81 +75,6 @@ async function runStdin(cmd, args, input, timeout = 8000) {
         });
         child.stdin.end(input);
     });
-}
-/**
- * Read-only SQL gate for memory_authority_search.
- *
- * A prefix check (`/^select/`) is not enough: MySQL's client accepts stacked
- * statements ("SELECT 1; DROP TABLE t"), comment-delimited keywords
- * (MySQL version-condition comments), and INTO OUTFILE / FOR UPDATE clauses
- * that turn a read into a write. The gate below therefore strips comments,
- * rejects stacked statements, allows only SELECT / WITH, and blacklists write
- * capability keywords. `SET SESSION TRANSACTION READ ONLY` is applied as an
- * independent session-level backstop (see the tool body).
- */
-const FORBIDDEN_SQL = [
-    // Multi-word capability phrases come first so the reported keyword matches
-    // the phrase, not a word inside it.
-    "for update",
-    "for share",
-    "load_file",
-    "insert",
-    "update",
-    "delete",
-    "drop",
-    "create",
-    "alter",
-    "truncate",
-    "replace",
-    "rename",
-    "grant",
-    "revoke",
-    "lock",
-    "unlock",
-    "outfile",
-    "dumpfile",
-    "into",
-    "handler",
-    "call",
-    "prepare",
-    "execute",
-    "deallocate",
-    "do",
-    "sleep",
-    "benchmark",
-    "shutdown",
-    "set",
-    "use",
-    "attach",
-    "detach",
-    "kill",
-];
-export function stripSqlComments(sql) {
-    return sql
-        .replace(/\/\*[\s\S]*?\*\//g, " ")
-        .replace(/--[^\n]*/g, " ")
-        .replace(/#[^\n]*/g, " ");
-}
-export function rejectNonReadOnlySql(sql) {
-    // MySQL executes the body of version-condition comments ("/*! ... */"), so a
-    // keyword hidden inside one would still run. Refuse them outright.
-    if (/\/\*!/.test(sql)) {
-        return "MySQL version-condition comments are not permitted; this tool is read-only.";
-    }
-    const cleaned = stripSqlComments(sql).trim().replace(/;\s*$/, "");
-    if (/;\s*\S/.test(cleaned)) {
-        return "Stacked statements are not permitted; this tool is read-only.";
-    }
-    if (!/^(select|with)\b/i.test(cleaned)) {
-        return "Only SELECT / WITH statements are allowed; this tool is read-only.";
-    }
-    const lowered = cleaned.toLowerCase();
-    for (const pattern of FORBIDDEN_SQL) {
-        if (new RegExp(`(^|[^a-z0-9_])${pattern}([^a-z0-9_]|$)`, "i").test(lowered)) {
-            return `The statement contains the write-capable keyword "${pattern}"; this tool is read-only.`;
-        }
-    }
-    return null;
 }
 /**
  * Turns a free-text search string into a safe FTS5 MATCH expression.
@@ -238,61 +165,9 @@ async function openReadOnlySqlite(dbPath) {
         throw err;
     }
 }
-/**
- * Tables the L3 authority search may read.
- *
- * The store also holds session transcripts, screenshots and tool-call logs,
- * which are not memory records and would blow up the result set. Restricting
- * the readable surface keeps the tool narrow: a search over memory rows only.
- */
-export const DEFAULT_ALLOWED_TABLES = [
-    "memories",
-    "memories_v",
-    "structured_memory",
-    "self_thoughts",
-    "self_inquiries",
-    "goal_tasks",
-    "goals",
-    "skills_used",
-    "lesson_audit",
-    "compaction_summaries",
-];
-/**
- * Extracts the table names a statement reads from (FROM / JOIN).
- */
-export function referencedTables(sql) {
-    const names = [];
-    const cleaned = stripSqlComments(sql);
-    const re = /\b(?:from|join)\s+`?([a-z_][a-z0-9_]*)`?/gi;
-    let m;
-    while ((m = re.exec(cleaned)) !== null) {
-        names.push(m[1].toLowerCase());
-    }
-    return names;
-}
-/**
- * Enforces a hard row limit and a hard output size on the L3 read path.
- *
- * A user supplied LIMIT can be far larger than intended, and single rows can
- * hold long text. Both are rewritten here so a read never turns into an
- * unbounded result set.
- */
-export function applyRowLimit(sql, capped) {
-    const trimmed = sql.trim().replace(/;\s*$/, "");
-    const m = /\blimit\s+(\d+)/i.exec(trimmed);
-    if (m) {
-        // The smaller of the user's limit and the cap wins.
-        const effective = Math.min(Number(m[1]), capped);
-        return trimmed.replace(/(\blimit\s+)(\d+)/i, `$1${effective}`);
-    }
-    return `${trimmed} LIMIT ${capped}`;
-}
+/** Hard caps on what a single read may return. */
 export const MAX_CELL_CHARS = 512;
 export const MAX_OUTPUT_CHARS = 8000;
-/**
- * Truncates a result set to bounded size: at most `capped` rows, each cell at
- * most MAX_CELL_CHARS characters, and at most MAX_OUTPUT_CHARS in total.
- */
 export function boundResult(columns, rows, capped) {
     const kept = rows.slice(0, capped);
     let truncatedCells = 0;
@@ -448,48 +323,57 @@ export default defineToolPlugin({
         tool({
             name: "memory_authority_search",
             label: "Authority Memory Search",
-            description: "Search the L3 MySQL authority store directly with SQL (no model call in the read path). " +
-                "Reads the row set the official memory index cannot fully cover. Read-only: SELECT only.",
+            description: "Search the L3 MySQL authority store with a structured, parameterized query " +
+                "(no model call in the read path). Reads the row set the official memory index cannot " +
+                "fully cover. Pick a table from the catalogue and filter on its columns; the plugin " +
+                "builds the read-only SELECT itself. Free-form SQL is not accepted.",
             parameters: Type.Object({
-                sql: Type.String({ description: "A SELECT statement against the authority store." }),
-                limit: Type.Optional(Type.Number({ description: "Max rows to return. Default 50." })),
+                table: Type.Optional(Type.String({
+                    description: "Table to read. One of: " + DEFAULT_ALLOWED_TABLES.join(", ") + ". Default: memories.",
+                })),
+                columns: Type.Optional(Type.Array(Type.String({ description: "Columns to return. Default: the table's standard columns." }))),
+                filters: Type.Optional(Type.Array(Type.Object({
+                    column: Type.String({ description: "Column to filter on." }),
+                    op: Type.Optional(Type.String({ description: "One of eq, ne, gt, gte, lt, lte, like. Default: eq." })),
+                    value: Type.String({ description: "Value to compare against." }),
+                }))),
+                text: Type.Optional(Type.String({ description: "Free-text substring match over the table's searchable columns." })),
+                orderBy: Type.Optional(Type.String({ description: "Column to sort by." })),
+                direction: Type.Optional(Type.String({ description: "asc or desc. Default: desc." })),
+                limit: Type.Optional(Type.Number({ description: "Max rows to return. Default 50, maximum 200." })),
+                count: Type.Optional(Type.Boolean({ description: "Return a row count instead of rows." })),
             }),
-            async execute({ sql, limit }, config, context) {
+            async execute({ table, columns, filters, text, orderBy, direction, limit, count }, config, context) {
                 context.signal?.throwIfAborted();
-                const rejected = rejectNonReadOnlySql(sql);
-                if (rejected) {
-                    return {
-                        ok: false,
-                        error: rejected,
-                    };
-                }
-                const trimmed = stripSqlComments(sql).trim().replace(/;\s*$/, "");
                 const mysqlBin = config.mysqlBin ?? "mysql";
                 const host = config.mysqlHost ?? "127.0.0.1";
                 const port = config.mysqlPort ?? "3306";
                 const user = config.mysqlUser ?? "root";
                 const db = config.mysqlDatabase ?? "ai_memory";
-                const capped = Math.min(Math.max(limit ?? 50, 1), 200);
                 const allowed = (config.allowedTables ?? DEFAULT_ALLOWED_TABLES).map((t) => t.toLowerCase());
-                const tables = referencedTables(trimmed);
-                const unknown = tables.filter((t) => !allowed.includes(t));
-                if (unknown.length > 0) {
-                    return {
-                        ok: false,
-                        error: `The statement reads tables that are not in the read allowlist (${unknown.join(", ")}). ` +
-                            `Allowed tables: ${allowed.join(", ")}.`,
-                    };
+                const built = buildAuthorityQuery({
+                    table,
+                    columns,
+                    filters: filters,
+                    text,
+                    orderBy,
+                    direction: direction === "asc" ? "asc" : "desc",
+                    limit,
+                    count,
+                }, allowed);
+                if (!built.ok) {
+                    return { ok: false, error: built.error };
                 }
-                const withLimit = applyRowLimit(trimmed, capped);
+                const statement = built.query;
                 const res = await runStdin(mysqlBin, [
                     "-h", host, "-P", port, "-u", user, "-B", "--column-names", db,
-                    // Session-level read-only backstop, independent of the SQL gate above.
+                    // Session-level read-only backstop, independent of the statement builder.
                     "--init-command=SET SESSION TRANSACTION READ ONLY",
                     // Disable the mysql client's backslash commands (!, system, ...).
                     "--binary-mode",
                 ], 
                 // The statement travels over stdin: it never appears in argv.
-                withLimit.replace(/\s*;\s*$/, "") + ";\n", 20000);
+                statement.sql + ";\n", 20000);
                 if (!res.ok) {
                     return { ok: false, error: res.out.slice(0, 500) };
                 }
@@ -497,9 +381,9 @@ export default defineToolPlugin({
                 if (lines.length <= 1) {
                     return { ok: true, rowCount: 0, columns: [], rows: [], note: "query returned no rows" };
                 }
-                const columns = lines[0].split("\t");
+                const outColumns = lines[0].split("\t");
                 const rows = lines.slice(1).map((l) => l.split("\t"));
-                const bounded = boundResult(columns, rows, capped);
+                const bounded = boundResult(outColumns, rows, statement.limit);
                 return {
                     ok: true,
                     rowCount: bounded.rowCount,
@@ -507,7 +391,7 @@ export default defineToolPlugin({
                     rows: bounded.rows,
                     truncated: bounded.truncated,
                     note: bounded.truncated
-                        ? `Result bounded: at most ${capped} rows, ${MAX_CELL_CHARS} characters per cell, ` +
+                        ? `Result bounded: at most ${statement.limit} rows, ${MAX_CELL_CHARS} characters per cell, ` +
                             `${MAX_OUTPUT_CHARS} characters in total.`
                         : undefined,
                 };

@@ -2,36 +2,116 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { rejectNonReadOnlySql, stripSqlComments, toFtsMatchExpression, referencedTables, applyRowLimit, boundResult, DEFAULT_ALLOWED_TABLES } from "./index.js";
+import {
+  toFtsMatchExpression,
+  boundResult,
+  buildAuthorityQuery,
+  AUTHORITY_TABLE_SPECS,
+  DEFAULT_ALLOWED_TABLES,
+} from "./index.js";
 
-describe("read-only SQL gate", () => {
-  it("allows plain SELECT and WITH statements", () => {
-    expect(rejectNonReadOnlySql("SELECT id, key_name FROM memories")).toBeNull();
-    expect(rejectNonReadOnlySql("WITH t AS (SELECT 1) SELECT * FROM t")).toBeNull();
+describe("structured authority query builder", () => {
+  it("keeps the readable surface to memory tables", () => {
+    expect(DEFAULT_ALLOWED_TABLES).toContain("memories");
+    expect(DEFAULT_ALLOWED_TABLES).not.toContain("screenshots");
+    expect(DEFAULT_ALLOWED_TABLES).not.toContain("tool_call_records");
+    expect(DEFAULT_ALLOWED_TABLES).not.toContain("sessions");
   });
 
-  it("rejects stacked statements", () => {
-    expect(rejectNonReadOnlySql("SELECT 1; DROP TABLE memories")).toMatch(/Stacked statements/);
+  it("builds a bounded SELECT for a catalogue table", () => {
+    const built = buildAuthorityQuery({ table: "memories", limit: 10 });
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(built.query.sql).toContain("FROM `memories`");
+    expect(built.query.sql).toContain("LIMIT 10");
   });
 
-  it("rejects MySQL version-condition comments", () => {
-    expect(rejectNonReadOnlySql("SELECT 1 /*!40100 ; DROP TABLE t */")).toMatch(/version-condition/);
+  it("caps the limit at 200 rows", () => {
+    const built = buildAuthorityQuery({ table: "memories", limit: 100000 });
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(built.query.sql).toContain("LIMIT 200");
   });
 
-  it("rejects write-capable keywords", () => {
-    expect(rejectNonReadOnlySql("SELECT * FROM t FOR UPDATE")).toMatch(/for update/);
-    expect(rejectNonReadOnlySql("SELECT * INTO OUTFILE '/tmp/x' FROM t")).toMatch(/outfile|into/);
-    expect(rejectNonReadOnlySql("DELETE FROM memories")).toMatch(/SELECT \/ WITH/);
+  it("rejects tables outside the catalogue", () => {
+    const built = buildAuthorityQuery({ table: "screenshots" });
+    expect(built.ok).toBe(false);
+    if (built.ok) return;
+    expect(built.error).toMatch(/not in the read allowlist/);
   });
 
-  it("strips comments before the statement is used", () => {
-    expect(stripSqlComments("SELECT 1 /* comment */")).toBe("SELECT 1  ");
+  it("rejects unknown columns and filter columns", () => {
+    const badColumn = buildAuthorityQuery({ table: "memories", columns: ["; DROP TABLE x"] });
+    expect(badColumn.ok).toBe(false);
+    const badFilter = buildAuthorityQuery({
+      table: "memories",
+      filters: [{ column: "no_such_column", value: "x" }],
+    });
+    expect(badFilter.ok).toBe(false);
+    if (badFilter.ok) return;
+    expect(badFilter.error).toMatch(/Unknown filter column/);
   });
 
-  it("never puts user SQL into the mysql client's command line", () => {
+  it("rejects unsupported operators", () => {
+    const built = buildAuthorityQuery({
+      table: "memories",
+      filters: [{ column: "key_name", op: "union" as never, value: "x" }],
+    });
+    expect(built.ok).toBe(false);
+  });
+
+  it("encodes string values as hex literals, never as quoted text", () => {
+    const payload = "'; DROP TABLE memories; --";
+    const built = buildAuthorityQuery({
+      table: "memories",
+      filters: [{ column: "key_name", value: payload }],
+    });
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    const sql = built.query.sql;
+    expect(sql).not.toContain(payload);
+    expect(sql).toContain("CONVERT(0x");
+    // The only literal quotes in the statement are the fixed LIKE wildcards.
+    expect(sql.replace(/'%'/g, "")).not.toContain("'");
+  });
+
+  it("only searches the table's declared text columns", () => {
+    const built = buildAuthorityQuery({ table: "memories", text: "needle" });
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    for (const column of AUTHORITY_TABLE_SPECS.memories.textColumns) {
+      expect(built.query.sql).toContain(`\`${column}\` LIKE`);
+    }
+    expect(built.query.sql).not.toContain("`embedding`");
+  });
+
+  it("requires numeric values for numeric columns", () => {
+    const built = buildAuthorityQuery({
+      table: "memories",
+      filters: [{ column: "immortal", op: "eq", value: "not-a-number" }],
+    });
+    expect(built.ok).toBe(false);
+  });
+
+  it("builds a count query", () => {
+    const built = buildAuthorityQuery({ table: "memories", count: true });
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(built.query.sql).toContain("COUNT(*)");
+    expect(built.query.sql).not.toContain("LIMIT");
+  });
+
+  it("never exposes a free-form SQL parameter to the model", () => {
     const here = path.dirname(fileURLToPath(import.meta.url));
     const source = readFileSync(path.join(here, "index.ts"), "utf8");
-    expect(source).not.toMatch(/"-e",\s*(withLimit|trimmed|sql)/);
+    expect(source).not.toMatch(/sql:\s*Type\.String/);
+    expect(source).not.toContain("rejectNonReadOnlySql");
+    expect(source).toContain("buildAuthorityQuery");
+  });
+
+  it("keeps the mysql client's command line free of user data", () => {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const source = readFileSync(path.join(here, "index.ts"), "utf8");
     expect(source).toMatch(/runStdin\(/);
     expect(source).toContain('"--binary-mode"');
     expect(source).toContain("SET SESSION TRANSACTION READ ONLY");
@@ -50,27 +130,6 @@ describe("FTS5 match expression", () => {
 });
 
 describe("read surface bounds", () => {
-  it("lists the tables a statement reads", () => {
-    expect(referencedTables("SELECT * FROM memories JOIN structured_memory ON 1=1")).toEqual([
-      "memories",
-      "structured_memory",
-    ]);
-    expect(referencedTables("SELECT * FROM `memories`")).toEqual(["memories"]);
-  });
-
-  it("keeps the read allowlist to memory tables", () => {
-    expect(DEFAULT_ALLOWED_TABLES).toContain("memories");
-    expect(DEFAULT_ALLOWED_TABLES).not.toContain("screenshots");
-    expect(DEFAULT_ALLOWED_TABLES).not.toContain("tool_call_records");
-    expect(DEFAULT_ALLOWED_TABLES).not.toContain("sessions");
-  });
-
-  it("rewrites any user LIMIT to the capped value", () => {
-    expect(applyRowLimit("SELECT * FROM memories LIMIT 100000", 50)).toContain("LIMIT 50");
-    expect(applyRowLimit("SELECT * FROM memories", 50)).toContain("LIMIT 50");
-    expect(applyRowLimit("SELECT * FROM memories LIMIT 3", 50)).toContain("LIMIT 3");
-  });
-
   it("bounds rows, cell length and total size", () => {
     const columns = ["a", "b"];
     const rows = Array.from({ length: 50 }, () => ["x".repeat(2000), "y".repeat(2000)]);
