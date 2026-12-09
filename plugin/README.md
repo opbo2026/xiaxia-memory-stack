@@ -43,12 +43,22 @@ Use this first to see what this host actually has.
 
 ### `memory_authority_search`
 
-Runs a `SELECT` against the L3 MySQL authority store via the `mysql` client.
-`INSERT` / `UPDATE` / `DELETE` are rejected by the tool itself, not just by convention.
+Runs a `SELECT` against the L3 MySQL authority store via the `mysql` client, with the statement
+sent over stdin so it never appears in a process command line.
+`INSERT` / `UPDATE` / `DELETE` are rejected by the tool itself, not just by convention; the
+session is additionally opened `SET SESSION TRANSACTION READ ONLY`.
+The readable surface is an allowlist of memory tables (default: `memories`, `memories_v`,
+`structured_memory`, `self_thoughts`, `self_inquiries`, `goal_tasks`, `goals`, `skills_used`,
+`lesson_audit`, `compaction_summaries`) — transcripts, screenshots and tool-call logs are not
+readable. Results are bounded: at most 200 rows, 512 characters per cell, 8000 characters in
+total, and a user supplied `LIMIT` is clamped down to that cap.
 
 ### `memory_experience_search`
 
-FTS5 match against the L2 experience store. Uses Node.js built-in `node:sqlite` in read-only mode, so no external database client and no shell command surface is involved.
+FTS5 match against the L2 experience store. Uses Node.js built-in `node:sqlite` in read-only
+mode, so no external database client and no shell command surface is involved. The match
+expression is bound as a parameter and its tokens are quoted, so FTS5 operators cannot reach
+the query parser.
 available; otherwise reports the schema it found so you can query it another way.
 
 ### `memory_stack_report`

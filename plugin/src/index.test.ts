@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { rejectNonReadOnlySql, stripSqlComments, toFtsMatchExpression } from "./index.js";
+import { rejectNonReadOnlySql, stripSqlComments, toFtsMatchExpression, referencedTables, applyRowLimit, boundResult, DEFAULT_ALLOWED_TABLES } from "./index.js";
 
 describe("read-only SQL gate", () => {
   it("allows plain SELECT and WITH statements", () => {
@@ -46,6 +46,40 @@ describe("FTS5 match expression", () => {
 
   it("returns an empty phrase for punctuation-only input", () => {
     expect(toFtsMatchExpression("!!!")).toBe('""');
+  });
+});
+
+describe("read surface bounds", () => {
+  it("lists the tables a statement reads", () => {
+    expect(referencedTables("SELECT * FROM memories JOIN structured_memory ON 1=1")).toEqual([
+      "memories",
+      "structured_memory",
+    ]);
+    expect(referencedTables("SELECT * FROM `memories`")).toEqual(["memories"]);
+  });
+
+  it("keeps the read allowlist to memory tables", () => {
+    expect(DEFAULT_ALLOWED_TABLES).toContain("memories");
+    expect(DEFAULT_ALLOWED_TABLES).not.toContain("screenshots");
+    expect(DEFAULT_ALLOWED_TABLES).not.toContain("tool_call_records");
+    expect(DEFAULT_ALLOWED_TABLES).not.toContain("sessions");
+  });
+
+  it("rewrites any user LIMIT to the capped value", () => {
+    expect(applyRowLimit("SELECT * FROM memories LIMIT 100000", 50)).toContain("LIMIT 50");
+    expect(applyRowLimit("SELECT * FROM memories", 50)).toContain("LIMIT 50");
+    expect(applyRowLimit("SELECT * FROM memories LIMIT 3", 50)).toContain("LIMIT 3");
+  });
+
+  it("bounds rows, cell length and total size", () => {
+    const columns = ["a", "b"];
+    const rows = Array.from({ length: 50 }, () => ["x".repeat(2000), "y".repeat(2000)]);
+    const bounded = boundResult(columns, rows, 10);
+    expect(bounded.rowCount).toBeLessThanOrEqual(10);
+    expect(bounded.truncated).toBe(true);
+    expect(bounded.rows[0][0].length).toBeLessThanOrEqual(530);
+    const total = bounded.rows.reduce((n, r) => n + r.reduce((m, c) => m + c.length, 0), 0);
+    expect(total).toBeLessThanOrEqual(8100);
   });
 });
 

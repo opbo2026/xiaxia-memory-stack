@@ -287,6 +287,98 @@ async function openReadOnlySqlite(dbPath: string): Promise<{
   }
 }
 
+/**
+ * Tables the L3 authority search may read.
+ *
+ * The store also holds session transcripts, screenshots and tool-call logs,
+ * which are not memory records and would blow up the result set. Restricting
+ * the readable surface keeps the tool narrow: a search over memory rows only.
+ */
+export const DEFAULT_ALLOWED_TABLES = [
+  "memories",
+  "memories_v",
+  "structured_memory",
+  "self_thoughts",
+  "self_inquiries",
+  "goal_tasks",
+  "goals",
+  "skills_used",
+  "lesson_audit",
+  "compaction_summaries",
+];
+
+/**
+ * Extracts the table names a statement reads from (FROM / JOIN).
+ */
+export function referencedTables(sql: string): string[] {
+  const names: string[] = [];
+  const cleaned = stripSqlComments(sql);
+  const re = /\b(?:from|join)\s+`?([a-z_][a-z0-9_]*)`?/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(cleaned)) !== null) {
+    names.push(m[1].toLowerCase());
+  }
+  return names;
+}
+
+/**
+ * Enforces a hard row limit and a hard output size on the L3 read path.
+ *
+ * A user supplied LIMIT can be far larger than intended, and single rows can
+ * hold long text. Both are rewritten here so a read never turns into an
+ * unbounded result set.
+ */
+export function applyRowLimit(sql: string, capped: number): string {
+  const trimmed = sql.trim().replace(/;\s*$/, "");
+  const m = /\blimit\s+(\d+)/i.exec(trimmed);
+  if (m) {
+    // The smaller of the user's limit and the cap wins.
+    const effective = Math.min(Number(m[1]), capped);
+    return trimmed.replace(/(\blimit\s+)(\d+)/i, `$1${effective}`);
+  }
+  return `${trimmed} LIMIT ${capped}`;
+}
+
+export const MAX_CELL_CHARS = 512;
+export const MAX_OUTPUT_CHARS = 8000;
+
+/**
+ * Truncates a result set to bounded size: at most `capped` rows, each cell at
+ * most MAX_CELL_CHARS characters, and at most MAX_OUTPUT_CHARS in total.
+ */
+export function boundResult(
+  columns: string[],
+  rows: string[][],
+  capped: number,
+): { columns: string[]; rows: string[][]; rowCount: number; truncated: boolean; truncatedCells: number } {
+  const kept = rows.slice(0, capped);
+  let truncatedCells = 0;
+  const bounded = kept.map((row) =>
+    row.map((cell) => {
+      if (cell.length <= MAX_CELL_CHARS) return cell;
+      truncatedCells += 1;
+      return cell.slice(0, MAX_CELL_CHARS) + "…[truncated]";
+    }),
+  );
+  let total = 0;
+  const out: string[][] = [];
+  for (const row of bounded) {
+    const size = row.reduce((n, c) => n + c.length + 1, 0);
+    if (total + size > MAX_OUTPUT_CHARS) {
+      break;
+    }
+    total += size;
+    out.push(row);
+  }
+  return {
+    columns,
+    rows: out,
+    rowCount: out.length,
+    truncated: out.length < rows.length || truncatedCells > 0,
+    truncatedCells,
+  };
+}
+
 export default defineToolPlugin({
   id: "xiaxia-memory-stack",
   name: "Xiaxia Memory Stack",
@@ -305,6 +397,13 @@ export default defineToolPlugin({
     mysqlPort: Type.Optional(Type.String({ description: "MySQL port. Default 3306." })),
     mysqlUser: Type.Optional(Type.String({ description: "MySQL user. Default root." })),
     mysqlDatabase: Type.Optional(Type.String({ description: "MySQL database. Default ai_memory." })),
+    allowedTables: Type.Optional(
+      Type.Array(Type.String(), {
+        description:
+          "Tables the authority search may read. Defaults to the memory-record tables only " +
+          "(memories, memories_v, structured_memory, self_thoughts, ...).",
+      }),
+    ),
     qdrantUrl: Type.Optional(Type.String({ description: "Qdrant base URL. Default http://127.0.0.1:6333." })),
     qdrantCollection: Type.Optional(
       Type.String({ description: "Qdrant collection for historical session vectors. Default l3_memories_recent." }),
@@ -451,8 +550,19 @@ export default defineToolPlugin({
         const port = config.mysqlPort ?? "3306";
         const user = config.mysqlUser ?? "root";
         const db = config.mysqlDatabase ?? "ai_memory";
-        const capped = Math.min(Math.max(limit ?? 50, 1), 500);
-        const withLimit = /\blimit\b/i.test(trimmed) ? trimmed : `${trimmed} LIMIT ${capped}`;
+        const capped = Math.min(Math.max(limit ?? 50, 1), 200);
+        const allowed = (config.allowedTables ?? DEFAULT_ALLOWED_TABLES).map((t) => t.toLowerCase());
+        const tables = referencedTables(trimmed);
+        const unknown = tables.filter((t) => !allowed.includes(t));
+        if (unknown.length > 0) {
+          return {
+            ok: false,
+            error:
+              `The statement reads tables that are not in the read allowlist (${unknown.join(", ")}). ` +
+              `Allowed tables: ${allowed.join(", ")}.`,
+          };
+        }
+        const withLimit = applyRowLimit(trimmed, capped);
         const res = await runStdin(
           mysqlBin,
           [
@@ -475,7 +585,18 @@ export default defineToolPlugin({
         }
         const columns = lines[0].split("\t");
         const rows = lines.slice(1).map((l) => l.split("\t"));
-        return { ok: true, rowCount: rows.length, columns, rows };
+        const bounded = boundResult(columns, rows, capped);
+        return {
+          ok: true,
+          rowCount: bounded.rowCount,
+          columns: bounded.columns,
+          rows: bounded.rows,
+          truncated: bounded.truncated,
+          note: bounded.truncated
+            ? `Result bounded: at most ${capped} rows, ${MAX_CELL_CHARS} characters per cell, ` +
+              `${MAX_OUTPUT_CHARS} characters in total.`
+            : undefined,
+        };
       },
     }),
 
@@ -515,12 +636,26 @@ export default defineToolPlugin({
         }
         const match = toFtsMatchExpression(query);
         try {
-          const rows = opened.query(match, capped);
+          const raw = opened.query(match, capped);
+          const bounded = boundResult(
+            raw.length > 0 ? Object.keys(raw[0]) : [],
+            raw.map((r) => Object.values(r).map((v) => (v === null || v === undefined ? "" : String(v)))),
+            capped,
+          );
+          const keys = raw.length > 0 ? Object.keys(raw[0]) : [];
+          const rows = bounded.rows.map((cells) => {
+            const obj: Record<string, string> = {};
+            keys.forEach((k, i) => {
+              obj[k] = cells[i] ?? "";
+            });
+            return obj;
+          });
           return {
             ok: true,
             dbPath: found,
             rowCount: rows.length,
             matchExpression: match,
+            truncated: bounded.truncated,
             rows,
           };
         } catch (err) {
