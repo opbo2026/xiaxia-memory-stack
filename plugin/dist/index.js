@@ -1,6 +1,6 @@
 import { Type } from "typebox";
 import { defineToolPlugin } from "openclaw/plugin-sdk/tool-plugin";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -27,6 +27,52 @@ async function run(cmd, args, timeout = 8000) {
         const e = err;
         return { ok: false, out: (e.stdout ?? "") + (e.message ?? "") };
     }
+}
+/**
+ * Runs a command and feeds `input` on stdin instead of putting it in argv.
+ *
+ * Used for SQL so that user-supplied statements never appear in a process
+ * command line: the MySQL client is invoked with fixed flags only, and the
+ * statement text travels over stdin. Combined with --binary-mode this closes
+ * the client's backslash/system command surface.
+ */
+async function runStdin(cmd, args, input, timeout = 8000) {
+    return new Promise((resolve) => {
+        let out = "";
+        let done = false;
+        const child = spawn(cmd, args, { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+        const timer = setTimeout(() => {
+            if (!done) {
+                done = true;
+                child.kill();
+                resolve({ ok: false, out: out + "timeout" });
+            }
+        }, timeout);
+        child.stdout.on("data", (d) => {
+            out += d.toString();
+        });
+        child.stderr.on("data", (d) => {
+            out += d.toString();
+        });
+        child.on("error", (err) => {
+            if (!done) {
+                done = true;
+                clearTimeout(timer);
+                resolve({ ok: false, out: out + err.message });
+            }
+        });
+        child.on("close", (code) => {
+            if (!done) {
+                done = true;
+                clearTimeout(timer);
+                resolve({ ok: code === 0, out });
+            }
+        });
+        child.stdin.on("error", () => {
+            /* client may close stdin early; the close handler reports the real status */
+        });
+        child.stdin.end(input);
+    });
 }
 /**
  * Read-only SQL gate for memory_authority_search.
@@ -168,10 +214,13 @@ export default defineToolPlugin({
                 const port = config.mysqlPort ?? "3306";
                 const user = config.mysqlUser ?? "root";
                 const db = config.mysqlDatabase ?? "ai_memory";
-                const tables = await run(mysqlBin, [
+                const tables = await runStdin(mysqlBin, [
                     "-h", host, "-P", port, "-u", user, "-B", "--column-names", db,
-                    "-e", "SELECT COUNT(*) AS n FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='" + db + "'",
-                ]);
+                    "--init-command=SET SESSION TRANSACTION READ ONLY",
+                    "--binary-mode",
+                ], "SELECT COUNT(*) AS n FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='" +
+                    db.replace(/[^A-Za-z0-9_]/g, "") +
+                    "';\n", 15000);
                 let l3Available = false;
                 let l3Detail = "mysql client unavailable or connection failed";
                 if (tables.ok) {
@@ -252,12 +301,15 @@ export default defineToolPlugin({
                 const db = config.mysqlDatabase ?? "ai_memory";
                 const capped = Math.min(Math.max(limit ?? 50, 1), 500);
                 const withLimit = /\blimit\b/i.test(trimmed) ? trimmed : `${trimmed} LIMIT ${capped}`;
-                const res = await run(mysqlBin, [
+                const res = await runStdin(mysqlBin, [
                     "-h", host, "-P", port, "-u", user, "-B", "--column-names", db,
                     // Session-level read-only backstop, independent of the SQL gate above.
                     "--init-command=SET SESSION TRANSACTION READ ONLY",
-                    "-e", withLimit,
-                ], 20000);
+                    // Disable the mysql client's backslash commands (!, system, ...).
+                    "--binary-mode",
+                ], 
+                // The statement travels over stdin: it never appears in argv.
+                withLimit.replace(/\s*;\s*$/, "") + ";\n", 20000);
                 if (!res.ok) {
                     return { ok: false, error: res.out.slice(0, 500) };
                 }

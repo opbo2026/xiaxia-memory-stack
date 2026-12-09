@@ -59,4 +59,16 @@ describe("xiaxia-memory-stack", () => {
     expect(stripSqlComments("SELECT 1 /* comment */")).toBe("SELECT 1  ");
   });
 
+  it("never puts user SQL into the mysql client's command line", () => {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const source = readFileSync(path.join(here, "index.ts"), "utf8");
+    // The statement must travel over stdin (runStdin), never as an argv entry.
+    expect(source).not.toMatch(/"-e",\s*(withLimit|trimmed|sql)/);
+    expect(source).toMatch(/runStdin\(/);
+    // The mysql client must run with backslash commands disabled.
+    expect(source).toContain('"--binary-mode"');
+    // And the session must be opened read-only as an independent backstop.
+    expect(source).toContain("SET SESSION TRANSACTION READ ONLY");
+  });
+
 });
