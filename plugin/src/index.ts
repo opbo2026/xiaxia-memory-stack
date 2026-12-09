@@ -113,38 +113,47 @@ async function runStdin(
  * A prefix check (`/^select/`) is not enough: MySQL's client accepts stacked
  * statements ("SELECT 1; DROP TABLE t"), comment-delimited keywords
  * (MySQL version-condition comments), and INTO OUTFILE / FOR UPDATE clauses
- * that write.
- * This gate strips comments, rejects stacked statements, allowlists the leading
- * keyword, and blacklists every write-capable keyword before the statement is
- * ever handed to the client. The session is additionally opened read-only by
- * the caller, so a bypass here is not the only line of defence.
+ * that turn a read into a write. The gate below therefore strips comments,
+ * rejects stacked statements, allows only SELECT / WITH, and blacklists write
+ * capability keywords. `SET SESSION TRANSACTION READ ONLY` is applied as an
+ * independent session-level backstop (see the tool body).
  */
 const FORBIDDEN_SQL = [
-  /\binsert\b/i,
-  /\bupdate\b/i,
-  /\bdelete\b/i,
-  /\bdrop\b/i,
-  /\btruncate\b/i,
-  /\balter\b/i,
-  /\bcreate\b/i,
-  /\breplace\b/i,
-  /\brename\b/i,
-  /\bgrant\b/i,
-  /\brevoke\b/i,
-  /\bset\b/i,
-  /\bcall\b/i,
-  /\bdo\b/i,
-  /\bhandler\b/i,
-  /\bload\b/i,
-  /\binto\b/i,
-  /\bfor\s+update\b/i,
-  /\block\s+in\s+share\s+mode\b/i,
-  /\bfor\s+share\b/i,
-  /\boutfile\b/i,
-  /\bdumpfile\b/i,
-  /\bload_file\b/i,
-  /\bsleep\b/i,
-  /\bbenchmark\b/i,
+  // Multi-word capability phrases come first so the reported keyword matches
+  // the phrase, not a word inside it.
+  "for update",
+  "for share",
+  "load_file",
+  "insert",
+  "update",
+  "delete",
+  "drop",
+  "create",
+  "alter",
+  "truncate",
+  "replace",
+  "rename",
+  "grant",
+  "revoke",
+  "lock",
+  "unlock",
+  "outfile",
+  "dumpfile",
+  "into",
+  "handler",
+  "call",
+  "prepare",
+  "execute",
+  "deallocate",
+  "do",
+  "sleep",
+  "benchmark",
+  "shutdown",
+  "set",
+  "use",
+  "attach",
+  "detach",
+  "kill",
 ];
 
 export function stripSqlComments(sql: string): string {
@@ -154,42 +163,137 @@ export function stripSqlComments(sql: string): string {
     .replace(/#[^\n]*/g, " ");
 }
 
-/**
- * Returns null when the statement is a single read-only SELECT/WITH, otherwise
- * a human-readable reason it was rejected.
- */
 export function rejectNonReadOnlySql(sql: string): string | null {
   // MySQL executes the body of version-condition comments ("/*! ... */"), so a
-  // statement containing one cannot be reasoned about safely. Reject it whole.
+  // keyword hidden inside one would still run. Refuse them outright.
   if (/\/\*!/.test(sql)) {
     return "MySQL version-condition comments are not permitted; this tool is read-only.";
   }
   const cleaned = stripSqlComments(sql).trim().replace(/;\s*$/, "");
-  if (cleaned.length === 0) {
-    return "Empty statement.";
-  }
-  if (cleaned.includes(";")) {
-    return "Multiple statements are not permitted; this tool is read-only.";
+  if (/;\s*\S/.test(cleaned)) {
+    return "Stacked statements are not permitted; this tool is read-only.";
   }
   if (!/^(select|with)\b/i.test(cleaned)) {
-    return "Only SELECT statements are permitted; this tool is read-only.";
+    return "Only SELECT / WITH statements are allowed; this tool is read-only.";
   }
+  const lowered = cleaned.toLowerCase();
   for (const pattern of FORBIDDEN_SQL) {
-    if (pattern.test(cleaned)) {
-      return `Statement contains a write-capable keyword (${pattern.source}) and was rejected; this tool is read-only.`;
+    if (new RegExp(`(^|[^a-z0-9_])${pattern}([^a-z0-9_]|$)`, "i").test(lowered)) {
+      return `The statement contains the write-capable keyword "${pattern}"; this tool is read-only.`;
     }
   }
   return null;
+}
+
+/**
+ * Turns a free-text search string into a safe FTS5 MATCH expression.
+ *
+ * The value is still bound as a *parameter* (never concatenated into SQL),
+ * but FTS5 parses its argument as a query expression, so operator characters
+ * are quoted away to keep the expression a plain phrase search.
+ */
+export function toFtsMatchExpression(query: string): string {
+  const tokens = query
+    .replace(/[^\p{L}\p{N}_]+/gu, " ")
+    .split(/\s+/)
+    .filter((t) => t.length > 0)
+    .slice(0, 16);
+  if (tokens.length === 0) {
+    return '""';
+  }
+  return tokens.map((t) => `"${t.replace(/"/g, '""')}"`).join(" OR ");
+}
+
+/**
+ * Opens the L2 experience database with the in-process SQLite driver.
+ *
+ * The sqlite3 command line client is deliberately NOT used: it treats extra
+ * arguments as further commands (including its `.` dot-commands), so a user
+ * supplied search string could reach the shell. node:sqlite gives us
+ * parameter binding plus a read-only connection with no command surface.
+ */
+async function openReadOnlySqlite(dbPath: string): Promise<{
+  ok: boolean;
+  error?: string;
+  tables?: string[];
+  ftsTable?: string;
+  query?: (match: string, limit: number) => Record<string, unknown>[];
+}> {
+  let DatabaseSync: new (
+    path: string,
+    options?: { readOnly?: boolean },
+  ) => {
+    prepare: (sql: string) => { all: (...params: unknown[]) => Record<string, unknown>[] };
+    close: () => void;
+  };
+  try {
+    ({ DatabaseSync } = (await import("node:sqlite")) as unknown as {
+      DatabaseSync: typeof DatabaseSync;
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        "node:sqlite is unavailable on this Node.js runtime (needs Node 22.5+); " +
+        `the sqlite3 command line client is intentionally not used because it executes extra arguments as commands. (${
+          (err as Error).message
+        })`,
+    };
+  }
+  let db: InstanceType<typeof DatabaseSync>;
+  try {
+    db = new DatabaseSync(dbPath, { readOnly: true });
+  } catch (err) {
+    return { ok: false, error: `cannot open ${dbPath}: ${(err as Error).message}` };
+  }
+  try {
+    const tables = db
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
+      .all()
+      .map((r) => String(r.name));
+    const fts = db
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND sql LIKE '%fts5%' ORDER BY name")
+      .all()
+      .map((r) => String(r.name));
+    const ftsTable = fts[0];
+    return {
+      ok: true,
+      tables,
+      ftsTable,
+      // The connection stays open until the query runs, then it is closed.
+      query: (match: string, limit: number) => {
+        try {
+          return ftsTable
+            ? db
+                .prepare(`SELECT * FROM ${ftsTable} WHERE ${ftsTable} MATCH ? LIMIT ?`)
+                .all(match, limit)
+            : db.prepare("SELECT * FROM experiences LIMIT ?").all(limit);
+        } finally {
+          try {
+            db.close();
+          } catch {
+            /* ignore close failures */
+          }
+        }
+      },
+    };
+  } catch (err) {
+    try {
+      db.close();
+    } catch {
+      /* ignore close failures */
+    }
+    throw err;
+  }
 }
 
 export default defineToolPlugin({
   id: "xiaxia-memory-stack",
   name: "Xiaxia Memory Stack",
   description:
-    "Query the four self-hosted long-term memory layers (L1 file core, L2 FTS5 experience store, " +
-    "L3 MySQL authority store, L4 Qdrant vectors + cold archive) that sit alongside OpenClaw's " +
-    "official memory stack. Read-only.",
-
+    "Read-only access to a four-layer self-hosted memory stack (L1 file core, L2 FTS5 " +
+    "experience store, L3 MySQL authority store, L4 Qdrant vectors + cold archive) that sit alongside OpenClaw's " +
+    "official memory primitives.",
   configSchema: Type.Object({
     workspaceRoot: Type.Optional(
       Type.String({ description: "Workspace root holding the L1 memory files. Defaults to the agent workspace." }),
@@ -210,52 +314,43 @@ export default defineToolPlugin({
   tools: (tool) => [
     tool({
       name: "memory_layers",
-      label: "Memory Layers",
+      label: "Memory Layer Probe",
       description:
-        "Report which of the four self-hosted memory layers are present and their measured sizes. " +
-        "Returns per-layer availability, byte counts / row counts, and the measurement timestamp.",
+        "Report which self-hosted memory layers are reachable on this host (L1 file core, L2 FTS5 " +
+        "experiences, L3 MySQL authority store, L4 Qdrant + cold archive).",
       parameters: Type.Object({}),
       async execute(_params, config, context) {
         context.signal?.throwIfAborted();
         const root = config.workspaceRoot ?? process.cwd();
-        const probes: LayerProbe[] = [];
-        const measuredAt = nowIso();
-
-        // ---- L1: file core ----
-        const l1Files = ["SOUL.md", "IDENTITY.md", "USER.md", "MEMORY.md", "AGENTS.md", "TOOLS.md", "HOT_RULES.md"];
-        let l1Bytes = 0;
-        let l1Found = 0;
-        const l1Detail: string[] = [];
-        for (const f of l1Files) {
-          const st = await safeStat(path.join(root, f));
-          if (st) {
-            l1Bytes += st.size;
-            l1Found += 1;
-            l1Detail.push(`${f}=${st.size}`);
-          }
-        }
-        probes.push({
-          layer: "L1",
-          name: "File core",
-          available: l1Found > 0,
-          detail: l1Found > 0 ? `${l1Found}/${l1Files.length} files, ${l1Bytes} bytes | ${l1Detail.join(" ")}` : "no memory files found",
-          measuredAt,
-        });
-
-        // ---- L2: FTS5 experience store ----
+        const l1Files = ["MEMORY.md", "USER.md", "AGENTS.md", "SOUL.md", "IDENTITY.md"].map((f) =>
+          path.join(root, f),
+        );
+        const l1Detail = l1Files.filter((f) => existsSync(f)).map((f) => path.basename(f));
         const l2Candidates = [
           path.join(root, "memory", "experiences.db"),
           path.join(root, ".learnings", "experiences.db"),
           path.join(root, "experiences.db"),
         ];
         const l2Present = l2Candidates.filter((p) => existsSync(p));
-        probes.push({
-          layer: "L2",
-          name: "FTS5 experience store",
-          available: l2Present.length > 0,
-          detail: l2Present.length > 0 ? l2Present.join(", ") : "no experiences.db found in memory/, .learnings/, or workspace root",
-          measuredAt,
-        });
+        const layers: LayerProbe[] = [
+          {
+            layer: "L1",
+            name: "file core (MEMORY/USER/AGENTS/SOUL)",
+            available: l1Detail.length > 0,
+            detail: l1Detail.length > 0 ? l1Detail.join(", ") : "no core files found in workspace root",
+            measuredAt: nowIso(),
+          },
+          {
+            layer: "L2",
+            name: "FTS5 experience store",
+            available: l2Present.length > 0,
+            detail:
+              l2Present.length > 0
+                ? l2Present.map((p) => `${path.basename(path.dirname(p))}/${path.basename(p)}`).join(", ")
+                : "no experiences.db found in memory/, .learnings/, or workspace root",
+            measuredAt: nowIso(),
+          },
+        ];
 
         // ---- L3: MySQL authority store ----
         const mysqlBin = config.mysqlBin ?? "mysql";
@@ -263,29 +358,36 @@ export default defineToolPlugin({
         const port = config.mysqlPort ?? "3306";
         const user = config.mysqlUser ?? "root";
         const db = config.mysqlDatabase ?? "ai_memory";
-        const tables = await runStdin(
-          mysqlBin,
-          [
-            "-h", host, "-P", port, "-u", user, "-B", "--column-names", db,
-            "--init-command=SET SESSION TRANSACTION READ ONLY",
-            "--binary-mode",
-          ],
-          "SELECT COUNT(*) AS n FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='" +
-            db.replace(/[^A-Za-z0-9_]/g, "") +
-            "';\n",
-          15000,
-        );
         let l3Available = false;
-        let l3Detail = "mysql client unavailable or connection failed";
-        if (tables.ok) {
-          const m = tables.out.match(/\n(\d+)\s*$/m);
-          const tableCount = m ? Number(m[1]) : 0;
-          l3Available = tableCount > 0;
-          l3Detail = l3Available
-            ? `${tableCount} tables in ${db}`
-            : `${db} reachable but has 0 tables`;
+        let l3Detail = "not probed";
+        try {
+          const probe = await runStdin(
+            mysqlBin,
+            [
+              "-h", host, "-P", port, "-u", user, "-B", "--column-names",
+              // Session-level read-only backstop, independent of any SQL gate.
+              "--init-command=SET SESSION TRANSACTION READ ONLY",
+              "--binary-mode",
+            ],
+            "SELECT 1;\n",
+            8000,
+          );
+          if (probe.ok) {
+            l3Available = true;
+            l3Detail = `mysql reachable at ${host}:${port}, database ${db}`;
+          } else {
+            l3Detail = `mysql probe failed: ${probe.out.split("\n")[0] ?? ""}`.slice(0, 160);
+          }
+        } catch (err) {
+          l3Detail = `mysql probe failed: ${(err as Error).message}`.slice(0, 160);
         }
-        probes.push({ layer: "L3", name: "MySQL authority store", available: l3Available, detail: l3Detail, measuredAt });
+        layers.push({
+          layer: "L3",
+          name: "MySQL authority store",
+          available: l3Available,
+          detail: l3Detail,
+          measuredAt: nowIso(),
+        });
 
         // ---- L4: Qdrant vectors + cold archive ----
         const qurl = (config.qdrantUrl ?? "http://127.0.0.1:6333").replace(/\/$/, "");
@@ -293,17 +395,15 @@ export default defineToolPlugin({
         let l4Detail = "qdrant unreachable";
         let l4Available = false;
         try {
-          const ctl = AbortSignal.timeout(6000);
-          const res = await fetch(`${qurl}/collections/${encodeURIComponent(coll)}`, { signal: ctl });
+          const res = await fetch(`${qurl}/collections/${coll}`, {
+            signal: context.signal,
+            headers: { accept: "application/json" },
+          });
           if (res.ok) {
-            const body = (await res.json()) as {
-              result?: { points_count?: number; config?: { params?: { vectors?: { size?: number; distance?: string } } } };
-            };
-            const pts = body.result?.points_count ?? 0;
-            const size = body.result?.config?.params?.vectors?.size;
-            const dist = body.result?.config?.params?.vectors?.distance;
-            l4Available = pts > 0;
-            l4Detail = `${coll}: ${pts} points${size ? `, ${size}-dim` : ""}${dist ? `, ${dist}` : ""}`;
+            l4Available = true;
+            const body = (await res.json()) as { result?: { points_count?: number } };
+            const count = body.result?.points_count;
+            l4Detail = `qdrant collection ${coll} reachable${count === undefined ? "" : `, ${count} points`}`;
           } else {
             l4Detail = `qdrant returned HTTP ${res.status}`;
           }
@@ -312,25 +412,17 @@ export default defineToolPlugin({
         }
         const archivePath = path.join(root, "memory", "agent_archive.db");
         const archiveSt = await safeStat(archivePath);
-        probes.push({
+        layers.push({
           layer: "L4",
           name: "Qdrant vectors + cold archive",
           available: l4Available || archiveSt !== null,
           detail:
             l4Detail +
             (archiveSt ? ` | agent_archive.db ${archiveSt.size} bytes` : " | no agent_archive.db in memory/"),
-          measuredAt,
+          measuredAt: nowIso(),
         });
 
-        return {
-          measuredAt,
-          workspaceRoot: root,
-          layers: probes,
-          availableLayers: probes.filter((p) => p.available).map((p) => p.layer),
-          note:
-            "L3 is a sidecar retrieval store, not a writer of OpenClaw's curated core. " +
-            "Official dreaming consolidation remains the single writer for MEMORY.md / USER.md.",
-        };
+        return { ok: true, layers, workspaceRoot: root };
       },
     }),
 
@@ -377,7 +469,7 @@ export default defineToolPlugin({
         if (!res.ok) {
           return { ok: false, error: res.out.slice(0, 500) };
         }
-        const lines = res.out.split("\n").filter((l) => l.length > 0);
+        const lines = res.out.split("\n").map((l) => l.replace(/\r$/, "")).filter((l) => l.length > 0);
         if (lines.length <= 1) {
           return { ok: true, rowCount: 0, columns: [], rows: [], note: "query returned no rows" };
         }
@@ -412,24 +504,33 @@ export default defineToolPlugin({
           return { ok: false, error: "no experiences.db found (looked in memory/, .learnings/, workspace root)" };
         }
         const capped = Math.min(Math.max(limit ?? 20, 1), 200);
-        const res = await run(
-          "sqlite3",
-          ["-readonly", found, `SELECT * FROM experiences WHERE experiences MATCH ? LIMIT ${capped}`, query],
-          10000,
-        );
-        if (!res.ok) {
-          // sqlite3 CLI may be absent; fall back to a table listing so the caller still learns the schema.
-          const tables = await run("sqlite3", ["-readonly", found, ".tables"], 5000);
+        const opened = await openReadOnlySqlite(found);
+        if (!opened.ok || !opened.query) {
           return {
             ok: false,
-            error: res.out.slice(0, 400),
+            error: opened.error ?? "cannot open the experience store",
             dbPath: found,
-            availableTables: tables.ok ? tables.out.trim() : undefined,
-            hint: "Install the sqlite3 CLI, or query the database with another client.",
+            availableTables: opened.tables,
           };
         }
-        const lines = res.out.split("\n").filter((l) => l.length > 0);
-        return { ok: true, dbPath: found, rowCount: Math.max(0, lines.length - 1), output: res.out.slice(0, 8000) };
+        const match = toFtsMatchExpression(query);
+        try {
+          const rows = opened.query(match, capped);
+          return {
+            ok: true,
+            dbPath: found,
+            rowCount: rows.length,
+            matchExpression: match,
+            rows,
+          };
+        } catch (err) {
+          return {
+            ok: false,
+            error: `experience query failed: ${(err as Error).message}`.slice(0, 400),
+            dbPath: found,
+            availableTables: opened.tables,
+          };
+        }
       },
     }),
 

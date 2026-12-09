@@ -48,7 +48,7 @@ Runs a `SELECT` against the L3 MySQL authority store via the `mysql` client.
 
 ### `memory_experience_search`
 
-FTS5 match against the L2 experience store. Returns matching lessons when the `sqlite3` CLI is
+FTS5 match against the L2 experience store. Uses Node.js built-in `node:sqlite` in read-only mode, so no external database client and no shell command surface is involved.
 available; otherwise reports the schema it found so you can query it another way.
 
 ### `memory_stack_report`
@@ -85,7 +85,7 @@ secret lands in the plugin config.
 
 * OpenClaw `>= 2026.5.17` (first version exporting `openclaw/plugin-sdk/tool-plugin`)
 * Node `24.22.1+` or `26.12.1+`
-* Optional: `mysql` client for L3, `sqlite3` client for L2, a reachable Qdrant for L4
+* Optional: `mysql` client for L3, Node.js 22.5+ for `node:sqlite` (L2), a reachable Qdrant for L4
   — each layer degrades independently and reports its own status
 
 ## Compatibility
