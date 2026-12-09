@@ -2,7 +2,7 @@
   "id": "xiaxia-memory-stack",
   "name": "Xiaxia Memory Stack",
   "description": "Read-only access to a four-layer self-hosted memory stack (L1 file core, L2 FTS5 experience store, L3 MySQL authority store, L4 Qdrant vectors + cold archive) that sit alongside OpenClaw's official memory primitives.",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "configSchema": {
     "type": "object",
     "properties": {
@@ -26,6 +26,10 @@
         "type": "string",
         "description": "MySQL user. Default root."
       },
+      "mysqlPassword": {
+        "type": "string",
+        "description": "MySQL password. Passed to the client via MYSQL_PWD, never via argv."
+      },
       "mysqlDatabase": {
         "type": "string",
         "description": "MySQL database. Default ai_memory."
@@ -44,6 +48,10 @@
       "qdrantCollection": {
         "type": "string",
         "description": "Qdrant collection for historical session vectors. Default l3_memories_recent."
+      },
+      "queryTimeoutMs": {
+        "type": "number",
+        "description": "Timeout for a single L3 query in milliseconds. Default 20000, maximum 120000."
       }
     }
   },
@@ -54,6 +62,7 @@
     "tools": [
       "memory_layers",
       "memory_authority_search",
+      "memory_key_lookup",
       "memory_experience_search",
       "memory_stack_report"
     ]

@@ -1,8 +1,8 @@
 # Xiaxia Memory Stack — a four-layer long-term memory system for OpenClaw
 
 > A field-tested, self-hosted memory architecture built on top of OpenClaw's official
-> memory primitives. Running in production since 2026-05 with **519,462** L3 memory rows,
-> **458,425** vector points, and **26,123** official index chunks — and still growing.
+> memory primitives. Running in production since 2026-05 with **520,244** L3 memory rows,
+> **458,425** vector points, and **26,262** official index chunks — and still growing.
 > *(All figures measured 2026-12-09.)*
 >
 > **Status: seeking development funding / sponsorship.** See [Funding request](#funding-request).
@@ -22,11 +22,11 @@ If you maintain a long-running OpenClaw agent, the parts that will interest you 
 |---|---|
 | **L1** — File core | Human-editable durable context (`SOUL` / `IDENTITY` / `USER` / `MEMORY`), versioned by git |
 | **L2** — FTS5 experience store | 779 curated *failure lessons* + 257 atomic memory units, matched by pattern — official memory has no experience/failure layer |
-| **L3** — MySQL authority store | 27 tables, **519,462** rows in `memories`: identity facts, hard-won rules, tool-call audit trail (415,001), structured memory (144,210) |
+| **L3** — MySQL authority store | 27 tables, **520,244** rows in `memories`: identity facts, hard-won rules, tool-call audit trail (415,001), structured memory (144,210) |
 | **L4** — Qdrant + cold archive | **458,425** historical-session vectors (768-dim Cosine) + a separate `agent_archive` DB that keeps raw transcripts the official `memory forget` path never deletes |
 
 **The single most important finding:** OpenClaw's own native index holds only
-**26,123 chunks**, while our L3 store holds **519,462 rows**. Official `memory.search`
+**26,262 chunks**, while our L3 store holds **520,244 rows**. Official `memory.search`
 *cannot* cover the full authority store. That gap is exactly why L3 must stay.
 
 ---
@@ -109,19 +109,19 @@ actually drove most of our engineering quality (see [Lessons](#6-lessons-and-the
 
 | Table | Rows | Role |
 |---|---:|---|
-| `memories` | **519,462** | the authority store: identity facts, rules, decisions, messages |
+| `memories` | **520,244** | the authority store: identity facts, rules, decisions, messages |
 | `tool_call_records` | **415,001** | full tool-call audit trail |
 | `structured_memory` | **144,210** | structured extracted knowledge |
-| `memories_v` | 519,462 | view over `memories` |
+| `memories_v` | 520,244 | view over `memories` |
 | `session_prompt_reports` | 1,997 | per-session prompt accounting |
 
-For comparison, the **official** OpenClaw index holds **26,123** chunks (measured 2026-12-09) —
+For comparison, the **official** OpenClaw index holds **26,262** chunks (measured 2026-12-09) —
 but it lives in the agent's own SQLite store, not in MySQL, and covers only two source classes
 (`memory` workspace files and `sessions`, 902 source files total).
 
 Queries hit MySQL directly through a parameterized wrapper — no LLM call in the read path, so
 recall is fast and free. **This is the layer the official index provably cannot replace:**
-26,123 indexed chunks vs 519,462 authority rows is a ~20× blind spot, and the un-indexed rows are
+26,262 indexed chunks vs 520,244 authority rows is a ~20× blind spot, and the un-indexed rows are
 precisely the ones that encode hard-won rules.
 
 ### L4 — Qdrant vector history + cold archive
@@ -183,7 +183,7 @@ explicit multi-source audit queries, not for the normal recall path.
               │                                                    │
    ┌──────────▼───────────┐                          ┌────────────▼────────────┐
    │ L3  MySQL authority   │  ◀── direct SQL,        │ L2  FTS5 experiences    │
-   │ 27 tables, 519,462    │      zero-model recall  │ 779 failures + 257 atoms│
+   │ 27 tables, 520,244    │      zero-model recall  │ 779 failures + 257 atoms│
    │ rows (sidecar, NOT a   │                          │ pattern-matched         │
    │ writer of L1)          │                          └─────────────────────────┘
    └──────────┬───────────┘

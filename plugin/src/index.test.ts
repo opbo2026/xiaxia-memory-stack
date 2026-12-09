@@ -7,6 +7,10 @@ import {
   boundResult,
   buildAuthorityQuery,
   isInsideWorkspace,
+  mysqlConnection,
+  mysqlArgs,
+  mysqlEnv,
+  clampTimeout,
   AUTHORITY_TABLE_SPECS,
   DEFAULT_ALLOWED_TABLES,
 } from "./index.js";
@@ -140,6 +144,30 @@ describe("read surface bounds", () => {
     expect(bounded.rows[0][0].length).toBeLessThanOrEqual(530);
     const total = bounded.rows.reduce((n, r) => n + r.reduce((m, c) => m + c.length, 0), 0);
     expect(total).toBeLessThanOrEqual(8100);
+  });
+});
+
+describe("mysql credential and timeout handling", () => {
+  it("never puts the password into the command line arguments", () => {
+    const conn = mysqlConnection({ mysqlPassword: "s3cret" });
+    const args = mysqlArgs(conn, true);
+    expect(args.join(" ")).not.toContain("s3cret");
+    expect(args.join(" ")).not.toContain("--password");
+    expect(mysqlEnv("s3cret")).toEqual({ MYSQL_PWD: "s3cret" });
+    expect(mysqlEnv(undefined)).toBeUndefined();
+  });
+
+  it("keeps the read-only session and binary mode flags", () => {
+    const args = mysqlArgs(mysqlConnection({}), true);
+    expect(args).toContain("--init-command=SET SESSION TRANSACTION READ ONLY");
+    expect(args).toContain("--binary-mode");
+  });
+
+  it("clamps the query timeout into a sane range", () => {
+    expect(clampTimeout(undefined, 20000)).toBe(20000);
+    expect(clampTimeout(50, 20000)).toBe(1000);
+    expect(clampTimeout(999999, 20000)).toBe(120000);
+    expect(clampTimeout(Number.NaN, 20000)).toBe(20000);
   });
 });
 

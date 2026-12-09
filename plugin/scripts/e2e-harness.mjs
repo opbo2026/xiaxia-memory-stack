@@ -121,6 +121,26 @@ check("stack report includes official Do-Not-Rebuild list", repText.includes("do
 const l4 = layers.find((l) => l.layer === "L4");
 check("L4 layer probed", Boolean(l4), l4?.detail);
 
+// 10. memory_key_lookup: exact key lookup.
+const keyObj = await call("memory_key_lookup", { key: "小夏Image", exact: true, limit: 5 });
+show("memory_key_lookup(exact)", JSON.stringify(keyObj));
+check("key lookup returns rows", (keyObj?.rows?.length ?? 0) > 0, `rowCount=${keyObj?.rowCount}`);
+check("key lookup columns are bounded", (keyObj?.columns?.length ?? 0) <= 7, `cols=${keyObj?.columns?.length}`);
+
+// 11. key lookup substring + immortal filter.
+const keySub = await call("memory_key_lookup", { key: "小夏", limit: 5 });
+show("memory_key_lookup(substring)", JSON.stringify(keySub), 400);
+check("substring key lookup returns rows", (keySub?.rows?.length ?? 0) > 0, `rowCount=${keySub?.rowCount}`);
+
+// 12. key lookup rejects an empty key.
+const keyEmpty = await call("memory_key_lookup", { key: "   " });
+check("empty key rejected", keyEmpty?.ok === false, String(keyEmpty?.error).slice(0, 120));
+
+// 13. key lookup with an injection payload must be inert.
+const keyInject = await call("memory_key_lookup", { key: "'; DROP TABLE memories; --", exact: true });
+show("key lookup injection payload", JSON.stringify(keyInject), 300);
+check("key lookup injection returns no rows", keyInject?.rowCount === 0, `rowCount=${keyInject?.rowCount}`);
+
 const failed = checks.filter((c) => !c.ok);
 console.log(`\n=== ${checks.length - failed.length}/${checks.length} checks passed ===`);
 if (failed.length) {

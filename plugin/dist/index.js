@@ -38,11 +38,17 @@ async function run(cmd, args, timeout = 8000) {
  * statement text travels over stdin. Combined with --binary-mode this closes
  * the client's backslash/system command surface.
  */
-async function runStdin(cmd, args, input, timeout = 8000) {
+async function runStdin(cmd, args, input, timeout = 8000, env) {
     return new Promise((resolve) => {
         let out = "";
         let done = false;
-        const child = spawn(cmd, args, { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+        const child = spawn(cmd, args, {
+            windowsHide: true,
+            stdio: ["pipe", "pipe", "pipe"],
+            // Credentials travel through the environment, never through argv, so they
+            // never appear in the process command line.
+            env: env ? { ...process.env, ...env } : process.env,
+        });
         const timer = setTimeout(() => {
             if (!done) {
                 done = true;
@@ -75,6 +81,78 @@ async function runStdin(cmd, args, input, timeout = 8000) {
         });
         child.stdin.end(input);
     });
+}
+/**
+ * Builds the environment for the MySQL client.
+ *
+ * The password is handed over through MYSQL_PWD so it never shows up in the
+ * process command line (argv is world-readable on many systems).
+ */
+export function mysqlEnv(password) {
+    if (!password)
+        return undefined;
+    return { MYSQL_PWD: password };
+}
+/** Clamps a configured timeout into a sane range. */
+export function clampTimeout(ms, fallback) {
+    if (ms === undefined || !Number.isFinite(ms))
+        return fallback;
+    return Math.min(Math.max(Math.trunc(ms), 1000), 120000);
+}
+/** Resolves the MySQL connection settings from the plugin config. */
+export function mysqlConnection(config) {
+    return {
+        bin: config.mysqlBin ?? "mysql",
+        host: config.mysqlHost ?? "127.0.0.1",
+        port: config.mysqlPort ?? "3306",
+        user: config.mysqlUser ?? "root",
+        password: config.mysqlPassword,
+        database: config.mysqlDatabase ?? "ai_memory",
+        timeoutMs: clampTimeout(config.queryTimeoutMs, 20000),
+    };
+}
+/** Arguments handed to the mysql client. No user data ever reaches argv. */
+export function mysqlArgs(conn, withDatabase) {
+    const args = [
+        "-h", conn.host, "-P", conn.port, "-u", conn.user, "-B", "--column-names",
+        // Session-level read-only backstop, independent of the statement builder.
+        "--init-command=SET SESSION TRANSACTION READ ONLY",
+        // Disable the mysql client's backslash commands (!, system, ...).
+        "--binary-mode",
+    ];
+    if (withDatabase)
+        args.push(conn.database);
+    return args;
+}
+/**
+ * Runs a prepared read-only statement and returns bounded rows.
+ *
+ * The statement text travels over stdin, never through argv, and the session
+ * is forced read-only by the client itself.
+ */
+export async function fetchAuthorityRows(conn, sql, limit) {
+    const res = await runStdin(conn.bin, mysqlArgs(conn, true), sql + ";\n", conn.timeoutMs, mysqlEnv(conn.password));
+    if (!res.ok) {
+        return { ok: false, error: res.out.slice(0, 500), columns: [], rows: [], rowCount: 0, truncated: false };
+    }
+    const lines = res.out.split("\n").map((l) => l.replace(/\r$/, "")).filter((l) => l.length > 0);
+    if (lines.length <= 1) {
+        return { ok: true, columns: [], rows: [], rowCount: 0, truncated: false };
+    }
+    const columns = lines[0].split("\t");
+    const rawRows = lines.slice(1).map((l) => l.split("\t"));
+    const bounded = boundResult(columns, rawRows, limit);
+    return {
+        ok: true,
+        columns: bounded.columns,
+        rows: bounded.rows,
+        rowCount: bounded.rowCount,
+        truncated: bounded.truncated,
+        note: bounded.truncated
+            ? `Result bounded: at most ${limit} rows, ${MAX_CELL_CHARS} characters per cell, ` +
+                `${MAX_OUTPUT_CHARS} characters in total.`
+            : undefined,
+    };
 }
 /**
  * Turns a free-text search string into a safe FTS5 MATCH expression.
@@ -224,6 +302,7 @@ export default defineToolPlugin({
         mysqlHost: Type.Optional(Type.String({ description: "MySQL host. Default 127.0.0.1." })),
         mysqlPort: Type.Optional(Type.String({ description: "MySQL port. Default 3306." })),
         mysqlUser: Type.Optional(Type.String({ description: "MySQL user. Default root." })),
+        mysqlPassword: Type.Optional(Type.String({ description: "MySQL password. Passed to the client via MYSQL_PWD, never via argv." })),
         mysqlDatabase: Type.Optional(Type.String({ description: "MySQL database. Default ai_memory." })),
         allowedTables: Type.Optional(Type.Array(Type.String(), {
             description: "Tables the authority search may read. Defaults to the memory-record tables only " +
@@ -231,6 +310,7 @@ export default defineToolPlugin({
         })),
         qdrantUrl: Type.Optional(Type.String({ description: "Qdrant base URL. Default http://127.0.0.1:6333." })),
         qdrantCollection: Type.Optional(Type.String({ description: "Qdrant collection for historical session vectors. Default l3_memories_recent." })),
+        queryTimeoutMs: Type.Optional(Type.Number({ description: "Timeout for a single L3 query in milliseconds. Default 20000, maximum 120000." })),
     }),
     tools: (tool) => [
         tool({
@@ -282,7 +362,7 @@ export default defineToolPlugin({
                         // Session-level read-only backstop, independent of any SQL gate.
                         "--init-command=SET SESSION TRANSACTION READ ONLY",
                         "--binary-mode",
-                    ], "SELECT 1;\n", 8000);
+                    ], "SELECT 1;\n", 8000, mysqlEnv(config.mysqlPassword));
                     if (probe.ok) {
                         l3Available = true;
                         l3Detail = `mysql reachable at ${host}:${port}, database ${db}`;
@@ -390,7 +470,7 @@ export default defineToolPlugin({
                     "--binary-mode",
                 ], 
                 // The statement travels over stdin: it never appears in argv.
-                statement.sql + ";\n", 20000);
+                statement.sql + ";\n", clampTimeout(config.queryTimeoutMs, 20000), mysqlEnv(config.mysqlPassword));
                 if (!res.ok) {
                     return { ok: false, error: res.out.slice(0, 500) };
                 }
@@ -411,6 +491,61 @@ export default defineToolPlugin({
                         ? `Result bounded: at most ${statement.limit} rows, ${MAX_CELL_CHARS} characters per cell, ` +
                             `${MAX_OUTPUT_CHARS} characters in total.`
                         : undefined,
+                };
+            },
+        }),
+        tool({
+            name: "memory_key_lookup",
+            label: "Authority Key Lookup",
+            description: "Look up authoritative L3 rows by key name (exact or substring), optionally restricted " +
+                "to immortal rows. Uses the same structured, parameterized read path as " +
+                "memory_authority_search, so no free-form SQL is involved.",
+            parameters: Type.Object({
+                key: Type.String({ description: "Key name to look up, e.g. '小夏Image'." }),
+                exact: Type.Optional(Type.Boolean({ description: "Exact match instead of substring. Default false." })),
+                immortalOnly: Type.Optional(Type.Boolean({ description: "Only rows flagged immortal. Default false." })),
+                includeValue: Type.Optional(Type.Boolean({ description: "Include the value column. Default true." })),
+                limit: Type.Optional(Type.Number({ description: "Max rows. Default 20, maximum 100." })),
+            }),
+            async execute({ key, exact, immortalOnly, includeValue, limit }, config, context) {
+                context.signal?.throwIfAborted();
+                const term = String(key ?? "").trim();
+                if (term.length === 0) {
+                    return { ok: false, error: "key must not be empty" };
+                }
+                const conn = mysqlConnection(config);
+                const filters = [
+                    { column: "key_name", op: exact ? "eq" : "like", value: term.slice(0, 200) },
+                ];
+                if (immortalOnly) {
+                    filters.push({ column: "immortal", op: "eq", value: "1" });
+                }
+                const built = buildAuthorityQuery({
+                    table: "memories",
+                    columns: includeValue === false
+                        ? ["id", "key_name", "source_tier", "updated_at", "immortal"]
+                        : undefined,
+                    filters,
+                    orderBy: "updated_at",
+                    direction: "desc",
+                    limit: Math.min(Math.max(limit ?? 20, 1), 100),
+                }, ["memories"]);
+                if (!built.ok) {
+                    return { ok: false, error: built.error };
+                }
+                const result = await fetchAuthorityRows(conn, built.query.sql, built.query.limit);
+                if (!result.ok) {
+                    return { ok: false, error: result.error, database: conn.database };
+                }
+                return {
+                    ok: true,
+                    key: term,
+                    exact: exact === true,
+                    rowCount: result.rowCount,
+                    columns: result.columns,
+                    rows: result.rows,
+                    truncated: result.truncated,
+                    note: result.note,
                 };
             },
         }),

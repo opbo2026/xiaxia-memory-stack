@@ -20,7 +20,7 @@ four-way `provenance`, hybrid `memory.search`, and cross-session recall. **Use a
 This plugin adds only what the official index provably cannot reach — and, measured on our own
 deployment, the gap is large:
 
-> Official native index: **26,123 chunks**. Our L3 authority store: **519,462 rows**.
+> Official native index: **26,262 chunks**. Our L3 authority store: **520,244 rows**.
 
 Roughly a 20× blind spot, and the un-indexed rows are precisely the ones that encode hard-won rules.
 
@@ -60,6 +60,14 @@ The readable surface is an allowlist of memory tables (default: `memories`, `mem
 readable. Results are bounded: at most 200 rows, 512 characters per cell, 8000 characters in
 total, and a requested `limit` is clamped down to that cap.
 
+### `memory_key_lookup`
+
+Looks up authoritative rows by key name — the fast path for identity, activation-phrase and
+project-definition lookups (`key` such as `小夏Image`). Supports exact or substring matching,
+an `immortalOnly` filter and an `includeValue` switch. It runs on the same structured,
+parameterized read path as `memory_authority_search`, so there is still no free-form SQL and no
+caller-controlled table.
+
 ### `memory_experience_search`
 
 FTS5 match against the L2 experience store. Uses Node.js built-in `node:sqlite` in read-only
@@ -79,9 +87,36 @@ which former assumptions turned out to be wrong.
 
 ## Install
 
+From ClawHub:
+
 ```bash
-openclaw plugins install xiaxia-memory-stack
+openclaw plugins install openclaw-plugin-xiaxia-memory-stack
 ```
+
+Or from a checkout:
+
+```bash
+openclaw plugins install ./plugin
+```
+
+The plugin registers five read-only tools and never writes to any store.
+
+## Verification
+
+The package ships a self-test harness that loads the built plugin through the real
+OpenClaw plugin entry (`defineToolPlugin` → `register()` → `registerTool`) and exercises
+every tool against the live host stack, including the failure paths:
+
+```bash
+npm run e2e
+```
+
+It asserts, among others: all four layers are probed, L3 MySQL is reachable, the L2
+experience store resolves inside the workspace, the authority search returns rows, the
+row count path works, an injection payload returns zero rows, a table outside the
+read allowlist is rejected, the row limit is clamped to 200, the L2 search returns
+matches, and the key lookup returns rows while rejecting an empty key and an injection
+payload.
 
 ## Configuration
 
@@ -94,12 +129,15 @@ All fields are optional; defaults suit a local install.
 | `mysqlHost` | `127.0.0.1` | |
 | `mysqlPort` | `3306` | |
 | `mysqlUser` | `root` | |
+| `mysqlPassword` | — | Passed to the client via `MYSQL_PWD`, never through argv |
 | `mysqlDatabase` | `ai_memory` | |
+| `queryTimeoutMs` | `20000` | Per-query timeout, clamped to 1000–120000 |
 | `qdrantUrl` | `http://127.0.0.1:6333` | |
 | `qdrantCollection` | `l3_memories_recent` | |
 
-Credentials are read from the environment (`MYSQL_PWD`) rather than configuration, so nothing
-secret lands in the plugin config.
+Credentials are passed to the MySQL client through the environment (`MYSQL_PWD`) rather than
+the command line, so nothing secret lands in the process arguments or in the plugin config
+unless you put it there yourself.
 
 ## Requirements
 

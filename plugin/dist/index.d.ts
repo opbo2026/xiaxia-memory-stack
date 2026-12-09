@@ -2,6 +2,53 @@ import { AUTHORITY_TABLE_SPECS, DEFAULT_ALLOWED_TABLES, buildAuthorityQuery, typ
 export { AUTHORITY_TABLE_SPECS, DEFAULT_ALLOWED_TABLES, buildAuthorityQuery };
 export type { AuthorityFilter };
 /**
+ * Builds the environment for the MySQL client.
+ *
+ * The password is handed over through MYSQL_PWD so it never shows up in the
+ * process command line (argv is world-readable on many systems).
+ */
+export declare function mysqlEnv(password?: string): Record<string, string> | undefined;
+/** Clamps a configured timeout into a sane range. */
+export declare function clampTimeout(ms: number | undefined, fallback: number): number;
+/** Everything needed to reach the L3 MySQL authority store. */
+export interface MysqlConnection {
+    bin: string;
+    host: string;
+    port: string;
+    user: string;
+    password?: string;
+    database: string;
+    timeoutMs: number;
+}
+/** Resolves the MySQL connection settings from the plugin config. */
+export declare function mysqlConnection(config: {
+    mysqlBin?: string;
+    mysqlHost?: string;
+    mysqlPort?: string;
+    mysqlUser?: string;
+    mysqlPassword?: string;
+    mysqlDatabase?: string;
+    queryTimeoutMs?: number;
+}): MysqlConnection;
+/** Arguments handed to the mysql client. No user data ever reaches argv. */
+export declare function mysqlArgs(conn: MysqlConnection, withDatabase: boolean): string[];
+export interface AuthorityRows {
+    ok: boolean;
+    error?: string;
+    columns: string[];
+    rows: string[][];
+    rowCount: number;
+    truncated: boolean;
+    note?: string;
+}
+/**
+ * Runs a prepared read-only statement and returns bounded rows.
+ *
+ * The statement text travels over stdin, never through argv, and the session
+ * is forced read-only by the client itself.
+ */
+export declare function fetchAuthorityRows(conn: MysqlConnection, sql: string, limit: number): Promise<AuthorityRows>;
+/**
  * Turns a free-text search string into a safe FTS5 MATCH expression.
  *
  * The value is still bound as a *parameter* (never concatenated into SQL),

@@ -64,7 +64,7 @@
           "path": "openclaw.plugin.json",
           "id": "xiaxia-memory-stack",
           "name": "Xiaxia Memory Stack",
-          "version": "0.1.7",
+          "version": "0.1.8",
           "keys": [
             "activation",
             "configSchema",
@@ -88,7 +88,7 @@
       "package": {
         "path": "package.json",
         "name": "openclaw-plugin-xiaxia-memory-stack",
-        "version": "0.1.7",
+        "version": "0.1.8",
         "type": "module",
         "main": null,
         "npmPack": {
@@ -138,7 +138,7 @@
         {
           "path": "package.json",
           "name": "openclaw-plugin-xiaxia-memory-stack",
-          "version": "0.1.7",
+          "version": "0.1.8",
           "type": "module",
           "main": null,
           "npmPack": {
@@ -209,9 +209,9 @@
         "inputKind": "source",
         "status": "complete",
         "coverage": {
-          "filesDiscovered": 18,
+          "filesDiscovered": 17,
           "filesAnalyzed": 7,
-          "filesExcluded": 11
+          "filesExcluded": 10
         },
         "entries": [
           {
@@ -225,7 +225,7 @@
             "evidence": [
               {
                 "path": "openclaw.plugin.json",
-                "line": 56,
+                "line": 64,
                 "snippet": "\"memory_authority_search\","
               }
             ],
@@ -242,8 +242,25 @@
             "evidence": [
               {
                 "path": "openclaw.plugin.json",
-                "line": 57,
+                "line": 66,
                 "snippet": "\"memory_experience_search\","
+              }
+            ],
+            "deprecationCodes": []
+          },
+          {
+            "key": "manifest-contract:manifest.contracts.tools:memory_key_lookup",
+            "kind": "manifest-contract",
+            "identity": "manifest.contracts.tools:memory_key_lookup",
+            "classification": "declarative",
+            "referenceKinds": [
+              "manifest-declaration"
+            ],
+            "evidence": [
+              {
+                "path": "openclaw.plugin.json",
+                "line": 65,
+                "snippet": "\"memory_key_lookup\","
               }
             ],
             "deprecationCodes": []
@@ -259,7 +276,7 @@
             "evidence": [
               {
                 "path": "openclaw.plugin.json",
-                "line": 55,
+                "line": 63,
                 "snippet": "\"memory_layers\","
               }
             ],
@@ -276,7 +293,7 @@
             "evidence": [
               {
                 "path": "openclaw.plugin.json",
-                "line": 58,
+                "line": 67,
                 "snippet": "\"memory_stack_report\""
               }
             ],
@@ -299,7 +316,7 @@
               },
               {
                 "path": "dist/index.js",
-                "line": 215,
+                "line": 293,
                 "snippet": "export default defineToolPlugin({"
               },
               {
@@ -309,7 +326,7 @@
               },
               {
                 "path": "src/index.ts",
-                "line": 275,
+                "line": 395,
                 "snippet": "export default defineToolPlugin({"
               }
             ],
@@ -348,9 +365,9 @@
     "inputKind": "source",
     "status": "complete",
     "coverage": {
-      "filesDiscovered": 18,
+      "filesDiscovered": 17,
       "filesAnalyzed": 7,
-      "filesExcluded": 11
+      "filesExcluded": 10
     },
     "entries": [
       {
@@ -364,7 +381,7 @@
         "evidence": [
           {
             "path": "openclaw.plugin.json",
-            "line": 56,
+            "line": 64,
             "snippet": "\"memory_authority_search\","
           }
         ],
@@ -381,8 +398,25 @@
         "evidence": [
           {
             "path": "openclaw.plugin.json",
-            "line": 57,
+            "line": 66,
             "snippet": "\"memory_experience_search\","
+          }
+        ],
+        "deprecationCodes": []
+      },
+      {
+        "key": "manifest-contract:manifest.contracts.tools:memory_key_lookup",
+        "kind": "manifest-contract",
+        "identity": "manifest.contracts.tools:memory_key_lookup",
+        "classification": "declarative",
+        "referenceKinds": [
+          "manifest-declaration"
+        ],
+        "evidence": [
+          {
+            "path": "openclaw.plugin.json",
+            "line": 65,
+            "snippet": "\"memory_key_lookup\","
           }
         ],
         "deprecationCodes": []
@@ -398,7 +432,7 @@
         "evidence": [
           {
             "path": "openclaw.plugin.json",
-            "line": 55,
+            "line": 63,
             "snippet": "\"memory_layers\","
           }
         ],
@@ -415,7 +449,7 @@
         "evidence": [
           {
             "path": "openclaw.plugin.json",
-            "line": 58,
+            "line": 67,
             "snippet": "\"memory_stack_report\""
           }
         ],
@@ -438,7 +472,7 @@
           },
           {
             "path": "dist/index.js",
-            "line": 215,
+            "line": 293,
             "snippet": "export default defineToolPlugin({"
           },
           {
@@ -448,7 +482,7 @@
           },
           {
             "path": "src/index.ts",
-            "line": 275,
+            "line": 395,
             "snippet": "export default defineToolPlugin({"
           }
         ],
@@ -499,7 +533,7 @@
       "evidence": [
         "package.json",
         "openclaw-plugin-xiaxia-memory-stack",
-        "version:0.1.7"
+        "version:0.1.8"
       ]
     },
     {
