@@ -1,0 +1,525 @@
+{
+  "generatedAt": "deterministic",
+  "targetOpenClaw": {
+    "configuredPath": "C:\\Users\\Administrator\\.openclaw\\workspace\\plugin\\node_modules\\openclaw",
+    "checkoutPath": null,
+    "searchedPaths": [
+      "C:\\Users\\Administrator\\.openclaw\\workspace\\plugin\\node_modules\\openclaw"
+    ],
+    "status": "missing",
+    "compatRecords": [],
+    "compatRecordStatuses": {},
+    "compatDeprecations": [],
+    "compatRecordTests": {},
+    "compatRecordMissingTests": {},
+    "hookNames": [],
+    "apiRegistrars": [],
+    "capturedRegistrars": [],
+    "sdkExports": [],
+    "privateLocalSdkExports": [],
+    "reservedSdkExports": [],
+    "reservedSdkExportOwners": {},
+    "supportedFacadeSdkExports": [],
+    "publicPluginOwnedSdkExports": [],
+    "manifestFields": [],
+    "manifestContractFields": []
+  },
+  "status": "pass",
+  "summary": {
+    "breakageCount": 0,
+    "warningCount": 0,
+    "deprecationWarningCount": 0,
+    "issueCount": 0
+  },
+  "fixtures": [
+    {
+      "id": "openclaw-plugin-xiaxia-memory-stack",
+      "name": "Xiaxia Memory Stack",
+      "priority": "high",
+      "seams": [
+        "dynamic-tool"
+      ],
+      "why": "local OpenClaw plugin root",
+      "status": "ok",
+      "hooks": [],
+      "hookDetails": [],
+      "registrations": [],
+      "registrationDetails": [],
+      "manifestContracts": [
+        "tools"
+      ],
+      "manifestFiles": [
+        "openclaw.plugin.json"
+      ],
+      "sourceFiles": [
+        "dist\\authority.js",
+        "dist\\index.js",
+        "scripts\\e2e-harness.mjs",
+        "src\\authority.ts",
+        "src\\index.ts",
+        "vitest.config.ts"
+      ],
+      "pluginManifests": [
+        {
+          "path": "openclaw.plugin.json",
+          "id": "xiaxia-memory-stack",
+          "name": "Xiaxia Memory Stack",
+          "version": "0.1.7",
+          "keys": [
+            "activation",
+            "configSchema",
+            "contracts",
+            "description",
+            "id",
+            "name",
+            "version"
+          ],
+          "contracts": [
+            "tools"
+          ],
+          "providerAuthEnvVars": {},
+          "channelEnvVars": {},
+          "activation": {
+            "onStartup": true
+          }
+        }
+      ],
+      "securityManifests": [],
+      "package": {
+        "path": "package.json",
+        "name": "openclaw-plugin-xiaxia-memory-stack",
+        "version": "0.1.7",
+        "type": "module",
+        "main": null,
+        "npmPack": {
+          "advertised": false,
+          "private": false,
+          "filesMode": "allowlist",
+          "files": [
+            "dist",
+            "openclaw.plugin.json",
+            "README.md",
+            "scripts"
+          ],
+          "invalidFileSpecs": []
+        },
+        "dependencies": [
+          "typebox"
+        ],
+        "peerDependencies": [
+          "openclaw"
+        ],
+        "optionalDependencies": [],
+        "openclaw": {
+          "extensions": [
+            "./dist/index.js"
+          ],
+          "runtimeExtensions": [],
+          "setupEntry": null,
+          "runtimeSetupEntry": null,
+          "compatPluginApi": ">=2026.5.17",
+          "buildOpenClawVersion": "2026.12.5",
+          "buildPluginSdkVersion": null,
+          "install": null,
+          "release": null,
+          "unsupportedMetadata": [],
+          "entrypoints": [
+            {
+              "kind": "extension",
+              "specifier": "./dist/index.js",
+              "relativePath": "dist\\index.js",
+              "exists": true,
+              "requiresBuild": true
+            }
+          ]
+        }
+      },
+      "packages": [
+        {
+          "path": "package.json",
+          "name": "openclaw-plugin-xiaxia-memory-stack",
+          "version": "0.1.7",
+          "type": "module",
+          "main": null,
+          "npmPack": {
+            "advertised": false,
+            "private": false,
+            "filesMode": "allowlist",
+            "files": [
+              "dist",
+              "openclaw.plugin.json",
+              "README.md",
+              "scripts"
+            ],
+            "invalidFileSpecs": []
+          },
+          "dependencies": [
+            "typebox"
+          ],
+          "peerDependencies": [
+            "openclaw"
+          ],
+          "optionalDependencies": [],
+          "openclaw": {
+            "extensions": [
+              "./dist/index.js"
+            ],
+            "runtimeExtensions": [],
+            "setupEntry": null,
+            "runtimeSetupEntry": null,
+            "compatPluginApi": ">=2026.5.17",
+            "buildOpenClawVersion": "2026.12.5",
+            "buildPluginSdkVersion": null,
+            "install": null,
+            "release": null,
+            "unsupportedMetadata": [],
+            "entrypoints": [
+              {
+                "kind": "extension",
+                "specifier": "./dist/index.js",
+                "relativePath": "dist\\index.js",
+                "exists": true,
+                "requiresBuild": true
+              }
+            ]
+          }
+        }
+      ],
+      "sdkImports": [
+        "openclaw/plugin-sdk/tool-plugin"
+      ],
+      "sdkImportDetails": [
+        {
+          "specifier": "openclaw/plugin-sdk/tool-plugin",
+          "file": "dist\\index.js",
+          "line": 2,
+          "ref": "dist\\index.js:2"
+        },
+        {
+          "specifier": "openclaw/plugin-sdk/tool-plugin",
+          "file": "src\\index.ts",
+          "line": 2,
+          "ref": "src\\index.ts:2"
+        }
+      ],
+      "sdkDeprecations": [],
+      "sdkUsage": {
+        "schemaVersion": 1,
+        "analysisVersion": "1",
+        "inputKind": "source",
+        "status": "complete",
+        "coverage": {
+          "filesDiscovered": 18,
+          "filesAnalyzed": 7,
+          "filesExcluded": 11
+        },
+        "entries": [
+          {
+            "key": "manifest-contract:manifest.contracts.tools:memory_authority_search",
+            "kind": "manifest-contract",
+            "identity": "manifest.contracts.tools:memory_authority_search",
+            "classification": "declarative",
+            "referenceKinds": [
+              "manifest-declaration"
+            ],
+            "evidence": [
+              {
+                "path": "openclaw.plugin.json",
+                "line": 56,
+                "snippet": "\"memory_authority_search\","
+              }
+            ],
+            "deprecationCodes": []
+          },
+          {
+            "key": "manifest-contract:manifest.contracts.tools:memory_experience_search",
+            "kind": "manifest-contract",
+            "identity": "manifest.contracts.tools:memory_experience_search",
+            "classification": "declarative",
+            "referenceKinds": [
+              "manifest-declaration"
+            ],
+            "evidence": [
+              {
+                "path": "openclaw.plugin.json",
+                "line": 57,
+                "snippet": "\"memory_experience_search\","
+              }
+            ],
+            "deprecationCodes": []
+          },
+          {
+            "key": "manifest-contract:manifest.contracts.tools:memory_layers",
+            "kind": "manifest-contract",
+            "identity": "manifest.contracts.tools:memory_layers",
+            "classification": "declarative",
+            "referenceKinds": [
+              "manifest-declaration"
+            ],
+            "evidence": [
+              {
+                "path": "openclaw.plugin.json",
+                "line": 55,
+                "snippet": "\"memory_layers\","
+              }
+            ],
+            "deprecationCodes": []
+          },
+          {
+            "key": "manifest-contract:manifest.contracts.tools:memory_stack_report",
+            "kind": "manifest-contract",
+            "identity": "manifest.contracts.tools:memory_stack_report",
+            "classification": "declarative",
+            "referenceKinds": [
+              "manifest-declaration"
+            ],
+            "evidence": [
+              {
+                "path": "openclaw.plugin.json",
+                "line": 58,
+                "snippet": "\"memory_stack_report\""
+              }
+            ],
+            "deprecationCodes": []
+          },
+          {
+            "key": "sdk-export:openclaw/plugin-sdk/tool-plugin#defineToolPlugin",
+            "kind": "sdk-export",
+            "identity": "openclaw/plugin-sdk/tool-plugin#defineToolPlugin",
+            "classification": "runtime",
+            "referenceKinds": [
+              "call",
+              "import"
+            ],
+            "evidence": [
+              {
+                "path": "dist/index.js",
+                "line": 2,
+                "snippet": "import { defineToolPlugin } from \"openclaw/plugin-sdk/tool-plugin\";"
+              },
+              {
+                "path": "dist/index.js",
+                "line": 215,
+                "snippet": "export default defineToolPlugin({"
+              },
+              {
+                "path": "src/index.ts",
+                "line": 2,
+                "snippet": "import { defineToolPlugin } from \"openclaw/plugin-sdk/tool-plugin\";"
+              },
+              {
+                "path": "src/index.ts",
+                "line": 275,
+                "snippet": "export default defineToolPlugin({"
+              }
+            ],
+            "deprecationCodes": []
+          },
+          {
+            "key": "sdk-module:openclaw/plugin-sdk/tool-plugin",
+            "kind": "sdk-module",
+            "identity": "openclaw/plugin-sdk/tool-plugin",
+            "classification": "runtime",
+            "referenceKinds": [
+              "import"
+            ],
+            "evidence": [
+              {
+                "path": "dist/index.js",
+                "line": 2,
+                "snippet": "import { defineToolPlugin } from \"openclaw/plugin-sdk/tool-plugin\";"
+              },
+              {
+                "path": "src/index.ts",
+                "line": 2,
+                "snippet": "import { defineToolPlugin } from \"openclaw/plugin-sdk/tool-plugin\";"
+              }
+            ],
+            "deprecationCodes": []
+          }
+        ],
+        "unknowns": []
+      }
+    }
+  ],
+  "sdkUsage": {
+    "schemaVersion": 1,
+    "analysisVersion": "1",
+    "inputKind": "source",
+    "status": "complete",
+    "coverage": {
+      "filesDiscovered": 18,
+      "filesAnalyzed": 7,
+      "filesExcluded": 11
+    },
+    "entries": [
+      {
+        "key": "manifest-contract:manifest.contracts.tools:memory_authority_search",
+        "kind": "manifest-contract",
+        "identity": "manifest.contracts.tools:memory_authority_search",
+        "classification": "declarative",
+        "referenceKinds": [
+          "manifest-declaration"
+        ],
+        "evidence": [
+          {
+            "path": "openclaw.plugin.json",
+            "line": 56,
+            "snippet": "\"memory_authority_search\","
+          }
+        ],
+        "deprecationCodes": []
+      },
+      {
+        "key": "manifest-contract:manifest.contracts.tools:memory_experience_search",
+        "kind": "manifest-contract",
+        "identity": "manifest.contracts.tools:memory_experience_search",
+        "classification": "declarative",
+        "referenceKinds": [
+          "manifest-declaration"
+        ],
+        "evidence": [
+          {
+            "path": "openclaw.plugin.json",
+            "line": 57,
+            "snippet": "\"memory_experience_search\","
+          }
+        ],
+        "deprecationCodes": []
+      },
+      {
+        "key": "manifest-contract:manifest.contracts.tools:memory_layers",
+        "kind": "manifest-contract",
+        "identity": "manifest.contracts.tools:memory_layers",
+        "classification": "declarative",
+        "referenceKinds": [
+          "manifest-declaration"
+        ],
+        "evidence": [
+          {
+            "path": "openclaw.plugin.json",
+            "line": 55,
+            "snippet": "\"memory_layers\","
+          }
+        ],
+        "deprecationCodes": []
+      },
+      {
+        "key": "manifest-contract:manifest.contracts.tools:memory_stack_report",
+        "kind": "manifest-contract",
+        "identity": "manifest.contracts.tools:memory_stack_report",
+        "classification": "declarative",
+        "referenceKinds": [
+          "manifest-declaration"
+        ],
+        "evidence": [
+          {
+            "path": "openclaw.plugin.json",
+            "line": 58,
+            "snippet": "\"memory_stack_report\""
+          }
+        ],
+        "deprecationCodes": []
+      },
+      {
+        "key": "sdk-export:openclaw/plugin-sdk/tool-plugin#defineToolPlugin",
+        "kind": "sdk-export",
+        "identity": "openclaw/plugin-sdk/tool-plugin#defineToolPlugin",
+        "classification": "runtime",
+        "referenceKinds": [
+          "call",
+          "import"
+        ],
+        "evidence": [
+          {
+            "path": "dist/index.js",
+            "line": 2,
+            "snippet": "import { defineToolPlugin } from \"openclaw/plugin-sdk/tool-plugin\";"
+          },
+          {
+            "path": "dist/index.js",
+            "line": 215,
+            "snippet": "export default defineToolPlugin({"
+          },
+          {
+            "path": "src/index.ts",
+            "line": 2,
+            "snippet": "import { defineToolPlugin } from \"openclaw/plugin-sdk/tool-plugin\";"
+          },
+          {
+            "path": "src/index.ts",
+            "line": 275,
+            "snippet": "export default defineToolPlugin({"
+          }
+        ],
+        "deprecationCodes": []
+      },
+      {
+        "key": "sdk-module:openclaw/plugin-sdk/tool-plugin",
+        "kind": "sdk-module",
+        "identity": "openclaw/plugin-sdk/tool-plugin",
+        "classification": "runtime",
+        "referenceKinds": [
+          "import"
+        ],
+        "evidence": [
+          {
+            "path": "dist/index.js",
+            "line": 2,
+            "snippet": "import { defineToolPlugin } from \"openclaw/plugin-sdk/tool-plugin\";"
+          },
+          {
+            "path": "src/index.ts",
+            "line": 2,
+            "snippet": "import { defineToolPlugin } from \"openclaw/plugin-sdk/tool-plugin\";"
+          }
+        ],
+        "deprecationCodes": []
+      }
+    ],
+    "unknowns": []
+  },
+  "issues": [],
+  "contractProbes": [],
+  "logs": [
+    {
+      "fixture": "openclaw-plugin-xiaxia-memory-stack",
+      "code": "seam-inventory",
+      "level": "log",
+      "message": "observed 0 hooks, 0 registrations, and 1 manifest contracts",
+      "evidence": [
+        "manifestContract:tools"
+      ]
+    },
+    {
+      "fixture": "openclaw-plugin-xiaxia-memory-stack",
+      "code": "package-metadata",
+      "level": "log",
+      "message": "selected package metadata for plugin contract checks",
+      "evidence": [
+        "package.json",
+        "openclaw-plugin-xiaxia-memory-stack",
+        "version:0.1.7"
+      ]
+    },
+    {
+      "fixture": "openclaw-plugin-xiaxia-memory-stack",
+      "code": "declarative-contracts",
+      "level": "log",
+      "message": "fixture declares manifest contracts that can be checked without executing plugin code",
+      "evidence": [
+        "tools"
+      ]
+    },
+    {
+      "fixture": "openclaw",
+      "code": "target-openclaw-unavailable",
+      "level": "log",
+      "message": "target OpenClaw checkout was not available, so compat record coverage was not checked",
+      "evidence": [
+        "C:\\Users\\Administrator\\.openclaw\\workspace\\plugin\\node_modules\\openclaw"
+      ]
+    }
+  ],
+  "decisions": []
+}

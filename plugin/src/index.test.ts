@@ -143,6 +143,64 @@ describe("read surface bounds", () => {
   });
 });
 
+describe("manifest conformance", () => {
+  // ClawHub flags `manifest-unknown-fields` when a manifest carries top-level
+  // fields the OpenClaw PluginManifest schema does not define. npm-only
+  // metadata (license/homepage/keywords) belongs in package.json instead.
+  const SUPPORTED_TOP_LEVEL = new Set([
+    "id",
+    "configSchema",
+    "name",
+    "description",
+    "version",
+    "categories",
+    "contracts",
+    "activation",
+    "capabilityCatalogEntry",
+    "providerCatalogEntry",
+    "toolMetadata",
+    "setup",
+    "uiHints",
+    "configGroups",
+    "requiresPlugins",
+    "kind",
+    "memoryBackends",
+    "skills",
+    "catalog",
+    "recommendedPrompts",
+    "uiCapabilities",
+    "cliCommands",
+    "commandAliases",
+    "channels",
+    "providers",
+    "enabledByDefault",
+    "enabledByDefaultOnPlatforms",
+  ]);
+
+  it("declares only manifest fields the OpenClaw schema supports", () => {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const manifest = JSON.parse(readFileSync(path.join(here, "..", "openclaw.plugin.json"), "utf8"));
+    const unknown = Object.keys(manifest).filter((k) => !SUPPORTED_TOP_LEVEL.has(k));
+    expect(unknown).toEqual([]);
+  });
+
+  it("keeps npm-only metadata in package.json", () => {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const pkg = JSON.parse(readFileSync(path.join(here, "..", "package.json"), "utf8"));
+    expect(pkg.license).toBe("MIT");
+    expect(pkg.homepage).toContain("github.com");
+    expect(Array.isArray(pkg.keywords)).toBe(true);
+    expect(pkg.repository?.url).toContain("xiaxia-memory-stack");
+  });
+
+  it("keeps manifest and package versions aligned", () => {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const manifest = JSON.parse(readFileSync(path.join(here, "..", "openclaw.plugin.json"), "utf8"));
+    const pkg = JSON.parse(readFileSync(path.join(here, "..", "package.json"), "utf8"));
+    expect(manifest.version).toBe(pkg.version);
+  });
+});
+
 describe("sqlite access", () => {
   it("never shells out to the sqlite3 command line client", () => {
     const here = path.dirname(fileURLToPath(import.meta.url));

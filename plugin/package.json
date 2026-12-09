@@ -1,18 +1,20 @@
 {
   "name": "openclaw-plugin-xiaxia-memory-stack",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "type": "module",
-  "private": true,
+  "private": false,
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "plugin:build": "npm run build && openclaw plugins build --entry ./dist/index.js",
     "plugin:validate": "npm run build && openclaw plugins validate --entry ./dist/index.js",
-    "test": "vitest run --config ./vitest.config.ts"
+    "test": "vitest run --config ./vitest.config.ts",
+    "e2e": "npm run build && node scripts/e2e-harness.mjs"
   },
   "files": [
     "dist",
     "openclaw.plugin.json",
-    "README.md"
+    "README.md",
+    "scripts"
   ],
   "peerDependencies": {
     "openclaw": ">=2026.5.17"
@@ -35,5 +37,22 @@
     "build": {
       "openclawVersion": "2026.12.5"
     }
-  }
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/opbo2026/xiaxia-memory-stack",
+  "keywords": [
+    "memory",
+    "knowledge",
+    "recall",
+    "lessons",
+    "qdrant",
+    "mysql",
+    "fts5"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/opbo2026/xiaxia-memory-stack.git"
+  },
+  "description": "Read-only access to a four-layer self-hosted memory stack (L1 file core, L2 FTS5 experience store, L3 MySQL authority store, L4 Qdrant vectors + cold archive) for OpenClaw.",
+  "author": "opbo2026"
 }

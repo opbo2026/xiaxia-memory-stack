@@ -1,0 +1,129 @@
+// End-to-end harness: loads the built plugin the same way OpenClaw does
+// (defineToolPlugin -> register() -> registerTool) and executes every tool
+// against the live host stack, including failure/edge paths.
+//
+// Usage: node scripts/e2e-harness.mjs
+import plugin from "../dist/index.js";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const workspace = path.resolve(here, "..", "..", "..", "..");
+
+const registered = [];
+plugin.register({
+  pluginConfig: {
+    workspaceRoot: workspace,
+    mysqlBin: "C:/Program Files/MySQL/MySQL Server 9.7/bin/mysql.exe",
+    mysqlHost: "127.0.0.1",
+    mysqlPort: "3306",
+    mysqlUser: "root",
+    mysqlDatabase: "ai_memory",
+    qdrantUrl: "http://127.0.0.1:6333",
+    qdrantCollection: "l3_memories_recent",
+  },
+  registerTool: (t) => registered.push(t),
+});
+
+const tools = Object.fromEntries(registered.map((t) => [t.name, t]));
+console.log("registered tools:", registered.map((t) => t.name).join(", "));
+
+async function call(name, params) {
+  const t = tools[name];
+  if (!t) throw new Error(`tool not registered: ${name}`);
+  // SDK registerTool signature: execute(toolCallId, params, signal, onUpdate)
+  const res = await t.execute("call-1", params ?? {}, new AbortController().signal, () => {});
+  // SDK wraps the tool result: { content: [{type:"text",text}], details?: {...} }
+  if (res && typeof res === "object" && res.details !== undefined) return res.details;
+  if (res && typeof res === "object" && Array.isArray(res.content) && res.content[0]?.text) {
+    try {
+      return JSON.parse(res.content[0].text);
+    } catch {
+      return res.content[0].text;
+    }
+  }
+  return typeof res === "string" ? res : JSON.parse(JSON.stringify(res));
+}
+
+function show(label, text, max = 700) {
+  console.log(`\n### ${label}\n${text.slice(0, max)}${text.length > max ? " …[truncated]" : ""}`);
+}
+
+const checks = [];
+function check(label, ok, detail = "") {
+  checks.push({ label, ok, detail });
+  console.log(`${ok ? "PASS" : "FAIL"} | ${label}${detail ? " | " + detail.slice(0, 200) : ""}`);
+}
+
+// 1. memory_layers: all four layers should be probed.
+const layersObj = await call("memory_layers", {});
+const layersText = JSON.stringify(layersObj);
+show("memory_layers", layersText);
+const layers = layersObj?.layers ?? [];
+check(
+  "memory_layers returns 4 layers",
+  layers.length === 4,
+  layers.map((l) => `${l.layer}:${l.available}`).join(","),
+);
+check(
+  "L3 MySQL authority store reachable",
+  layers.find((l) => l.layer === "L3")?.available === true,
+  layers.find((l) => l.layer === "L3")?.detail,
+);
+check(
+  "L2 experience store found",
+  layers.find((l) => l.layer === "L2")?.available === true,
+  layers.find((l) => l.layer === "L2")?.detail,
+);
+
+// 2. memory_authority_search: normal read.
+const auth = await call("memory_authority_search", { table: "memories", text: "小夏", limit: 3 });
+show("memory_authority_search(text=小夏)", JSON.stringify(auth));
+check("authority search returns rows", Array.isArray(auth?.rows) && auth.rows.length > 0, `rowCount=${auth?.rowCount}`);
+check("authority search respects limit", (auth?.rows?.length ?? 0) <= 3);
+
+// 3. authority count path
+const countObj = await call("memory_authority_search", { table: "memories", count: true });
+show("memory_authority_search(count)", JSON.stringify(countObj), 300);
+check("authority count path returns a count", Number(countObj?.rows?.[0]?.[0]) > 0, `count=${countObj?.rows?.[0]?.[0]}`);
+
+// 4. injection payload must be inert.
+const injectObj = await call("memory_authority_search", {
+  table: "memories",
+  filters: [{ column: "key_name", op: "eq", value: "'; DROP TABLE memories; --" }],
+  limit: 2,
+});
+show("authority injection payload", JSON.stringify(injectObj), 400);
+check("injection payload returns no rows", injectObj?.rowCount === 0, `rowCount=${injectObj?.rowCount}`);
+
+// 5. table outside the allowlist must be rejected.
+const deniedObj = await call("memory_authority_search", { table: "screenshots" });
+show("authority denied table", JSON.stringify(deniedObj), 300);
+check("non-allowlisted table rejected", deniedObj?.ok === false, String(deniedObj?.error).slice(0, 120));
+
+// 6. limit clamp.
+const clampObj = await call("memory_authority_search", { table: "memories", limit: 100000 });
+show("authority limit clamp", JSON.stringify(clampObj).slice(0, 200), 200);
+check("limit clamped to <=200 rows", (clampObj?.rows?.length ?? 0) <= 200, `rows=${clampObj?.rows?.length}`);
+
+// 7. L2 experience search.
+const expObj = await call("memory_experience_search", { query: "lesson", limit: 5 });
+show("memory_experience_search", JSON.stringify(expObj));
+check("experience search returns rows", (expObj?.rows?.length ?? 0) > 0, `rowCount=${expObj?.rowCount}`);
+
+// 8. stack report.
+const repObj = await call("memory_stack_report", {});
+const repText = JSON.stringify(repObj);
+show("memory_stack_report", repText, 400);
+check("stack report includes official Do-Not-Rebuild list", repText.includes("doNotRebuild") || repText.includes("dreaming"));
+
+// 9. L4 Qdrant probe.
+const l4 = layers.find((l) => l.layer === "L4");
+check("L4 layer probed", Boolean(l4), l4?.detail);
+
+const failed = checks.filter((c) => !c.ok);
+console.log(`\n=== ${checks.length - failed.length}/${checks.length} checks passed ===`);
+if (failed.length) {
+  console.log("FAILED:", failed.map((f) => f.label).join("; "));
+  process.exitCode = 1;
+}
