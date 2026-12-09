@@ -6,6 +6,7 @@ import {
   toFtsMatchExpression,
   boundResult,
   buildAuthorityQuery,
+  isInsideWorkspace,
   AUTHORITY_TABLE_SPECS,
   DEFAULT_ALLOWED_TABLES,
 } from "./index.js";
@@ -151,5 +152,18 @@ describe("sqlite access", () => {
     expect(source).not.toMatch(/"sqlite3"/);
     expect(source).toMatch(/node:sqlite/);
     expect(source).toContain("readOnly: true");
+  });
+
+  it("never lets the caller point the search at an arbitrary database file", () => {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const source = readFileSync(path.join(here, "index.ts"), "utf8");
+    expect(source).not.toMatch(/dbPath/);
+    expect(source).toContain("isInsideWorkspace");
+  });
+
+  it("keeps only files that really live inside the workspace", () => {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    expect(isInsideWorkspace(here, path.join(here, "index.ts"))).toBe(true);
+    expect(isInsideWorkspace(here, path.resolve(here, "..", "..", "package.json"))).toBe(false);
   });
 });

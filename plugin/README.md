@@ -65,7 +65,10 @@ total, and a requested `limit` is clamped down to that cap.
 FTS5 match against the L2 experience store. Uses Node.js built-in `node:sqlite` in read-only
 mode, so no external database client and no shell command surface is involved. The match
 expression is bound as a parameter and its tokens are quoted, so FTS5 operators cannot reach
-the query parser.
+the query parser. The store is looked up at fixed locations inside the workspace
+(`memory/experiences.db`, `.learnings/experiences.db`, `<workspace>/experiences.db`) and the
+resolved path is checked to really live inside the workspace — there is no caller-supplied path,
+so the search cannot be pointed at some other database file.
 available; otherwise reports the schema it found so you can query it another way.
 
 ### `memory_stack_report`

@@ -12,6 +12,13 @@ export declare function toFtsMatchExpression(query: string): string;
 /** Hard caps on what a single read may return. */
 export declare const MAX_CELL_CHARS = 512;
 export declare const MAX_OUTPUT_CHARS = 8000;
+/**
+ * True when `target` really lives inside `root` (symlinks resolved).
+ *
+ * Used to keep the L2 experience store bound to the workspace: a file that
+ * only looks like it belongs to the workspace (through a link) is rejected.
+ */
+export declare function isInsideWorkspace(root: string, target: string): boolean;
 export declare function boundResult(columns: string[], rows: string[][], capped: number): {
     columns: string[];
     rows: string[][];

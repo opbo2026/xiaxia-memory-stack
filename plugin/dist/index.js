@@ -3,7 +3,7 @@ import { defineToolPlugin } from "openclaw/plugin-sdk/tool-plugin";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { stat } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { AUTHORITY_TABLE_SPECS, DEFAULT_ALLOWED_TABLES, buildAuthorityQuery, } from "./authority.js";
 export { AUTHORITY_TABLE_SPECS, DEFAULT_ALLOWED_TABLES, buildAuthorityQuery };
@@ -102,7 +102,7 @@ export function toFtsMatchExpression(query) {
  * supplied search string could reach the shell. node:sqlite gives us
  * parameter binding plus a read-only connection with no command surface.
  */
-async function openReadOnlySqlite(dbPath) {
+async function openReadOnlySqlite(storePath) {
     let DatabaseSync;
     try {
         ({ DatabaseSync } = (await import("node:sqlite")));
@@ -116,10 +116,10 @@ async function openReadOnlySqlite(dbPath) {
     }
     let db;
     try {
-        db = new DatabaseSync(dbPath, { readOnly: true });
+        db = new DatabaseSync(storePath, { readOnly: true });
     }
     catch (err) {
-        return { ok: false, error: `cannot open ${dbPath}: ${err.message}` };
+        return { ok: false, error: `cannot open ${storePath}: ${err.message}` };
     }
     try {
         const tables = db
@@ -168,6 +168,23 @@ async function openReadOnlySqlite(dbPath) {
 /** Hard caps on what a single read may return. */
 export const MAX_CELL_CHARS = 512;
 export const MAX_OUTPUT_CHARS = 8000;
+/**
+ * True when `target` really lives inside `root` (symlinks resolved).
+ *
+ * Used to keep the L2 experience store bound to the workspace: a file that
+ * only looks like it belongs to the workspace (through a link) is rejected.
+ */
+export function isInsideWorkspace(root, target) {
+    try {
+        const realRoot = realpathSync.native(root);
+        const realTarget = realpathSync.native(target);
+        const rel = path.relative(realRoot, realTarget);
+        return rel.length > 0 && !rel.startsWith("..") && !path.isAbsolute(rel);
+    }
+    catch {
+        return false;
+    }
+}
 export function boundResult(columns, rows, capped) {
     const kept = rows.slice(0, capped);
     let truncatedCells = 0;
@@ -404,19 +421,20 @@ export default defineToolPlugin({
                 "prevention rule). This layer has no official OpenClaw equivalent.",
             parameters: Type.Object({
                 query: Type.String({ description: "Text to match against lesson text." }),
-                dbPath: Type.Optional(Type.String({ description: "Explicit path to the experiences.db file." })),
                 limit: Type.Optional(Type.Number({ description: "Max rows. Default 20." })),
             }),
-            async execute({ query, dbPath, limit }, config, context) {
+            async execute({ query, limit }, config, context) {
                 context.signal?.throwIfAborted();
                 const root = config.workspaceRoot ?? process.cwd();
+                // The store is found at a fixed set of locations inside the workspace.
+                // There is deliberately no caller-supplied path: pointing the search at
+                // an arbitrary SQLite file would expose that file's contents.
                 const candidates = [
-                    dbPath,
                     path.join(root, "memory", "experiences.db"),
                     path.join(root, ".learnings", "experiences.db"),
                     path.join(root, "experiences.db"),
-                ].filter((p) => Boolean(p));
-                const found = candidates.find((p) => existsSync(p));
+                ];
+                const found = candidates.find((p) => existsSync(p) && isInsideWorkspace(root, p));
                 if (!found) {
                     return { ok: false, error: "no experiences.db found (looked in memory/, .learnings/, workspace root)" };
                 }
@@ -426,7 +444,7 @@ export default defineToolPlugin({
                     return {
                         ok: false,
                         error: opened.error ?? "cannot open the experience store",
-                        dbPath: found,
+                        storePath: found,
                         availableTables: opened.tables,
                     };
                 }
@@ -444,7 +462,7 @@ export default defineToolPlugin({
                     });
                     return {
                         ok: true,
-                        dbPath: found,
+                        storePath: found,
                         rowCount: rows.length,
                         matchExpression: match,
                         truncated: bounded.truncated,
@@ -455,7 +473,7 @@ export default defineToolPlugin({
                     return {
                         ok: false,
                         error: `experience query failed: ${err.message}`.slice(0, 400),
-                        dbPath: found,
+                        storePath: found,
                         availableTables: opened.tables,
                     };
                 }
