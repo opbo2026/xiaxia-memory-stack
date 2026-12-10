@@ -5,8 +5,8 @@ import { promisify } from "node:util";
 import { stat } from "node:fs/promises";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { AUTHORITY_TABLE_SPECS, DEFAULT_ALLOWED_TABLES, buildAuthorityQuery, } from "./authority.js";
-export { AUTHORITY_TABLE_SPECS, DEFAULT_ALLOWED_TABLES, buildAuthorityQuery };
+import { AUTHORITY_TABLE_SPECS, DEFAULT_ALLOWED_TABLES, buildAuthorityQuery, resolveAllowedTables, allowlistError, } from "./authority.js";
+export { AUTHORITY_TABLE_SPECS, DEFAULT_ALLOWED_TABLES, buildAuthorityQuery, resolveAllowedTables, allowlistError, };
 const exec = promisify(execFile);
 function nowIso() {
     return new Date().toISOString();
@@ -477,7 +477,7 @@ export default defineToolPlugin({
                 text: Type.Optional(Type.String({ description: "Free-text substring match over the table's searchable columns." })),
                 orderBy: Type.Optional(Type.String({ description: "Column to sort by." })),
                 direction: Type.Optional(Type.String({ description: "asc or desc. Default: desc." })),
-                limit: Type.Optional(Type.Number({ description: "Max rows to return. Default 50, maximum 200." })),
+                limit: Type.Optional(Type.Number({ description: "Max rows to return. Default 50, maximum 100." })),
                 count: Type.Optional(Type.Boolean({ description: "Return a row count instead of rows." })),
             }),
             async execute({ table, columns, filters, text, orderBy, direction, limit, count }, config, context) {
@@ -487,7 +487,7 @@ export default defineToolPlugin({
                 const port = config.mysqlPort ?? "3306";
                 const user = config.mysqlUser ?? "root";
                 const db = config.mysqlDatabase ?? "ai_memory";
-                const allowed = (config.allowedTables ?? DEFAULT_ALLOWED_TABLES).map((t) => t.toLowerCase());
+                const allowed = resolveAllowedTables(config.allowedTables);
                 const built = buildAuthorityQuery({
                     table,
                     columns,
@@ -604,7 +604,8 @@ export default defineToolPlugin({
             label: "Authority Key Lookup",
             description: "Look up authoritative L3 rows by key name (exact or substring), optionally restricted " +
                 "to immortal rows. Uses the same structured, parameterized read path as " +
-                "memory_authority_search, so no free-form SQL is involved.",
+                "memory_authority_search, so no free-form SQL is involved. It reads the memories table " +
+                "only when the operator's allowedTables setting permits it.",
             parameters: Type.Object({
                 key: Type.String({ description: "Key name to look up, e.g. '小夏Image'." }),
                 exact: Type.Optional(Type.Boolean({ description: "Exact match instead of substring. Default false." })),
@@ -617,6 +618,13 @@ export default defineToolPlugin({
                 const term = String(key ?? "").trim();
                 if (term.length === 0) {
                     return { ok: false, error: "key must not be empty" };
+                }
+                // The key lookup reads the memories table. Honour the operator's configured
+                // allowlist here too, so an operator that excludes "memories" (or sets an empty
+                // allowlist) cannot have those rows read through this tool.
+                const allowed = resolveAllowedTables(config.allowedTables);
+                if (!allowed.includes("memories")) {
+                    return { ok: false, error: allowlistError("memories", allowed) };
                 }
                 const conn = mysqlConnection(config);
                 const filters = [
@@ -634,7 +642,7 @@ export default defineToolPlugin({
                     orderBy: "updated_at",
                     direction: "desc",
                     limit: Math.min(Math.max(limit ?? 20, 1), 100),
-                }, ["memories"]);
+                }, allowed);
                 if (!built.ok) {
                     return { ok: false, error: built.error };
                 }

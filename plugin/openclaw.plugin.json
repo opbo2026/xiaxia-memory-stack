@@ -2,7 +2,7 @@
   "id": "xiaxia-memory-stack",
   "name": "Xiaxia Memory Stack",
   "description": "Read-only access to a four-layer self-hosted memory stack (L1 file core, L2 FTS5 experience store, L3 MySQL authority store, L4 Qdrant vectors + cold archive) that sit alongside OpenClaw's official memory primitives.",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "configSchema": {
     "type": "object",
     "properties": {

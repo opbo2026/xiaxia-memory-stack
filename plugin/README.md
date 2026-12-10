@@ -77,7 +77,9 @@ Looks up authoritative rows by key name — the fast path for identity, activati
 project-definition lookups (`key` such as `小夏Image`). Supports exact or substring matching,
 an `immortalOnly` filter and an `includeValue` switch. It runs on the same structured,
 parameterized read path as `memory_authority_search`, so there is still no free-form SQL and no
-caller-controlled table.
+caller-controlled table. It reads the `memories` table, so it honours the operator's
+`allowedTables` setting like every other read: when `memories` is excluded — or the allowlist is
+empty — the tool refuses instead of reading the table anyway.
 
 ### `memory_experience_search`
 
@@ -139,7 +141,7 @@ All fields are optional; defaults suit a local install.
 | `mysqlBin` | `mysql` on PATH | Path to `mysql.exe` / `mysql` |
 | `mysqlHost` | `127.0.0.1` | |
 | `mysqlPort` | `3306` | |
-| `mysqlUser` | `root` | |
+| `mysqlUser` | `root` | Use a scoped read-only account — see below |
 | `mysqlPassword` | — | Passed to the client via `MYSQL_PWD`, never through argv |
 | `mysqlDatabase` | `ai_memory` | |
 | `queryTimeoutMs` | `20000` | Per-query timeout, clamped to 1000–120000 |
@@ -149,6 +151,31 @@ All fields are optional; defaults suit a local install.
 Credentials are passed to the MySQL client through the environment (`MYSQL_PWD`) rather than
 the command line, so nothing secret lands in the process arguments or in the plugin config
 unless you put it there yourself.
+
+### Use a scoped read-only account
+
+The plugin's own `allowedTables` setting is the first permission layer, but it cannot be the
+only one: the database account also decides what is readable. Pointing the plugin at an account
+that holds `SELECT ON ai_memory.*` leaves every table — including `goal_tasks`, `skills_used` and
+`lesson_audit` — one grant away from being read, whatever the plugin's allowlist says.
+
+Create an account that can read only the tables the plugin is allowed to read:
+
+```sql
+CREATE USER 'xiaxia_mem_ro'@'127.0.0.1' IDENTIFIED BY '<strong password>';
+GRANT SELECT ON ai_memory.memories          TO 'xiaxia_mem_ro'@'127.0.0.1';
+GRANT SELECT ON ai_memory.memories_v        TO 'xiaxia_mem_ro'@'127.0.0.1';
+GRANT SELECT ON ai_memory.structured_memory TO 'xiaxia_mem_ro'@'127.0.0.1';
+GRANT SELECT ON ai_memory.self_thoughts     TO 'xiaxia_mem_ro'@'127.0.0.1';
+```
+
+Then set `mysqlUser` to that account. With it in place the two layers agree: the plugin refuses a
+table that is outside `allowedTables`, and MySQL independently refuses the same table even if a
+query reached it. If you deliberately enable an extra table in `allowedTables`, add the matching
+`GRANT SELECT` as well — otherwise the plugin will allow the table and MySQL will still deny it.
+
+The plugin never issues writes, and the session is opened `SET SESSION TRANSACTION READ ONLY`
+as an independent backstop, but the account itself should still be read-only.
 
 ## Requirements
 

@@ -11,19 +11,30 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const workspace = path.resolve(here, "..", "..", "..", "..");
 
 const registered = [];
+const BASE_CONFIG = {
+  workspaceRoot: workspace,
+  mysqlBin: "C:/Program Files/MySQL/MySQL Server 9.7/bin/mysql.exe",
+  mysqlHost: "127.0.0.1",
+  mysqlPort: "3306",
+  mysqlUser: "root",
+  mysqlDatabase: "ai_memory",
+  qdrantUrl: "http://127.0.0.1:6333",
+  qdrantCollection: "l3_memories_recent",
+};
 plugin.register({
-  pluginConfig: {
-    workspaceRoot: workspace,
-    mysqlBin: "C:/Program Files/MySQL/MySQL Server 9.7/bin/mysql.exe",
-    mysqlHost: "127.0.0.1",
-    mysqlPort: "3306",
-    mysqlUser: "root",
-    mysqlDatabase: "ai_memory",
-    qdrantUrl: "http://127.0.0.1:6333",
-    qdrantCollection: "l3_memories_recent",
-  },
+  pluginConfig: BASE_CONFIG,
   registerTool: (t) => registered.push(t),
 });
+
+// A second registration with a different allowedTables setting, so the allowlist
+// guard can be exercised against a real tool instance.
+const altRegistered = [];
+plugin.register({
+  pluginConfig: { ...BASE_CONFIG, allowedTables: ["memories_v", "structured_memory"] },
+  registerTool: (t) => altRegistered.push(t),
+});
+
+const altTools = Object.fromEntries(altRegistered.map((t) => [t.name, t]));
 
 const tools = Object.fromEntries(registered.map((t) => [t.name, t]));
 console.log("registered tools:", registered.map((t) => t.name).join(", "));
@@ -31,9 +42,25 @@ console.log("registered tools:", registered.map((t) => t.name).join(", "));
 async function call(name, params) {
   const t = tools[name];
   if (!t) throw new Error(`tool not registered: ${name}`);
-  // SDK registerTool signature: execute(toolCallId, params, signal, onUpdate)
+  // AgentTool signature: execute(toolCallId, params, signal, onUpdate).
+  // The SDK wrapper turns this into the plugin's execute(params, config, context).
   const res = await t.execute("call-1", params ?? {}, new AbortController().signal, () => {});
   // SDK wraps the tool result: { content: [{type:"text",text}], details?: {...} }
+  if (res && typeof res === "object" && res.details !== undefined) return res.details;
+  if (res && typeof res === "object" && Array.isArray(res.content) && res.content[0]?.text) {
+    try {
+      return JSON.parse(res.content[0].text);
+    } catch {
+      return res.content[0].text;
+    }
+  }
+  return typeof res === "string" ? res : JSON.parse(JSON.stringify(res));
+}
+
+async function callAlt(name, params) {
+  const t = altTools[name];
+  if (!t) throw new Error(`tool not registered (alt): ${name}`);
+  const res = await t.execute("call-1", params ?? {}, new AbortController().signal, () => {});
   if (res && typeof res === "object" && res.details !== undefined) return res.details;
   if (res && typeof res === "object" && Array.isArray(res.content) && res.content[0]?.text) {
     try {
@@ -107,6 +134,13 @@ for (const gated of ["goal_tasks", "goals", "skills_used", "lesson_audit", "self
   const gatedObj = await call("memory_authority_search", { table: gated, limit: 1 });
   check(`default-allowlist refuses ${gated}`, gatedObj?.ok === false, String(gatedObj?.error).slice(0, 90));
 }
+
+// 5c. memory_key_lookup reads the memories table, so it must honour the operator's
+// allowlist too: excluding "memories" must refuse the read.
+const keyNoMemories = await callAlt("memory_key_lookup", { key: "小夏Image", exact: true });
+check("key_lookup refuses when memories excluded from allowlist", keyNoMemories?.ok === false, String(keyNoMemories?.error).slice(0, 120));
+const keyAllowed = await call("memory_key_lookup", { key: "小夏Image", exact: true });
+check("key_lookup works when memories allowed by default", keyAllowed?.ok === true, `rowCount=${keyAllowed?.rowCount}`);
 
 // 6. limit clamp.
 const clampObj = await call("memory_authority_search", { table: "memories", limit: 100000 });

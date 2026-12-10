@@ -128,6 +128,23 @@ export const DEFAULT_ALLOWED_TABLES = [
 ];
 /** Every catalogue table, for callers that want the full list. */
 export const ALL_CATALOGUE_TABLES = Object.keys(AUTHORITY_TABLE_SPECS);
+/**
+ * Resolve the operator's configured read allowlist.
+ *
+ * Every read path in this plugin goes through here, so a tool can never read a table the
+ * operator excluded. An explicitly configured list wins, including an empty one — an empty
+ * list means "read nothing", not "fall back to the defaults".
+ */
+export function resolveAllowedTables(configured) {
+    const source = configured ?? DEFAULT_ALLOWED_TABLES;
+    return source.map((t) => String(t).trim().toLowerCase()).filter((t) => t.length > 0);
+}
+/** Message used when a read is refused because the table is not allowlisted. */
+export function allowlistError(table, allowed) {
+    return (`Table "${table}" is not in the read allowlist. Allowed tables: ` +
+        (allowed.length > 0 ? allowed.join(", ") : "(none configured)") +
+        ". Enable it explicitly in the allowedTables setting to use this tool.");
+}
 /** Columns that hold numbers; comparing them with a string would be a type error. */
 const NUMERIC_COLUMNS = new Set([
     "id", "version", "weight", "confidence", "gap_score", "confidence_of_gap", "trigger_count",

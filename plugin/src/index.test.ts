@@ -15,6 +15,8 @@ import {
   clampTimeout,
   AUTHORITY_TABLE_SPECS,
   DEFAULT_ALLOWED_TABLES,
+  resolveAllowedTables,
+  allowlistError,
 } from "./index.js";
 
 describe("structured authority query builder", () => {
@@ -33,6 +35,24 @@ describe("structured authority query builder", () => {
       const built = buildAuthorityQuery({ table: gated });
       expect(built.ok).toBe(false);
     }
+  });
+
+  it("resolves the operator allowlist and never falls back on an empty one", () => {
+    expect(resolveAllowedTables(undefined)).toEqual(DEFAULT_ALLOWED_TABLES);
+    expect(resolveAllowedTables(["MEMORIES", " Goals "])).toEqual(["memories", "goals"]);
+    // An explicitly empty allowlist means "read nothing", not "use the defaults".
+    expect(resolveAllowedTables([])).toEqual([]);
+    expect(resolveAllowedTables(["", "  "])).toEqual([]);
+  });
+
+  it("refuses a table the operator excluded, with a message naming the allowed set", () => {
+    const allowed = resolveAllowedTables(["memories_v", "structured_memory"]);
+    expect(allowed).not.toContain("memories");
+    const err = allowlistError("memories", allowed);
+    expect(err).toContain('Table "memories" is not in the read allowlist');
+    expect(err).toContain("memories_v");
+    expect(err).toContain("structured_memory");
+    expect(allowlistError("memories", [])).toContain("(none configured)");
   });
 
   it("builds a bounded SELECT for a catalogue table", () => {

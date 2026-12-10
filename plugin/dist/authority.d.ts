@@ -44,6 +44,16 @@ export declare const DEFAULT_ALLOWED_TABLES: string[];
 /** Every catalogue table, for callers that want the full list. */
 export declare const ALL_CATALOGUE_TABLES: string[];
 /**
+ * Resolve the operator's configured read allowlist.
+ *
+ * Every read path in this plugin goes through here, so a tool can never read a table the
+ * operator excluded. An explicitly configured list wins, including an empty one — an empty
+ * list means "read nothing", not "fall back to the defaults".
+ */
+export declare function resolveAllowedTables(configured?: string[]): string[];
+/** Message used when a read is refused because the table is not allowlisted. */
+export declare function allowlistError(table: string, allowed: string[]): string;
+/**
  * Encodes a value as a SQL literal that needs no quoting and no escaping.
  *
  * Strings become a hex literal converted to utf8mb4, so a value can contain

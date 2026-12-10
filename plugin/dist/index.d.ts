@@ -1,5 +1,5 @@
-import { AUTHORITY_TABLE_SPECS, DEFAULT_ALLOWED_TABLES, buildAuthorityQuery, type AuthorityFilter } from "./authority.js";
-export { AUTHORITY_TABLE_SPECS, DEFAULT_ALLOWED_TABLES, buildAuthorityQuery };
+import { AUTHORITY_TABLE_SPECS, DEFAULT_ALLOWED_TABLES, buildAuthorityQuery, resolveAllowedTables, allowlistError, type AuthorityFilter } from "./authority.js";
+export { AUTHORITY_TABLE_SPECS, DEFAULT_ALLOWED_TABLES, buildAuthorityQuery, resolveAllowedTables, allowlistError, };
 export type { AuthorityFilter };
 /**
  * Resolve the agent workspace root that holds the L1/L2 files.
