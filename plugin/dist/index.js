@@ -715,14 +715,14 @@ export default defineToolPlugin({
             name: "memory_stack_report",
             label: "Memory Stack Report",
             description: "Produce a comparison report of the self-hosted stack against OpenClaw's official memory " +
-                "architecture for 2026.12.5: which official capabilities already exist (do not rebuild), " +
+                "architecture for 2026.12.6: which official capabilities already exist (do not rebuild), " +
                 "which self-hosted layers remain genuinely uncovered, and which former assumptions were wrong.",
             parameters: Type.Object({}),
             async execute(_params, _config, context) {
                 context.signal?.throwIfAborted();
                 return {
                     measuredAt: nowIso(),
-                    openClawVersion: "2026.12.5",
+                    openClawVersion: "2026.12.6",
                     officialDoNotRebuild: [
                         { capability: "dreaming consolidation", note: "single writer for MEMORY.md/USER.md; provenance gates, atomic rewrite, pre-image fallback" },
                         { capability: "Lane1 / Lane2 recall", note: "Lane1 is zero-model rule recall; Lane2 escalates only when Lane1 is weak" },
