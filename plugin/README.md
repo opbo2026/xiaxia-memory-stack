@@ -54,10 +54,13 @@ SQL. The statement is sent to the `mysql` client over stdin so it never appears 
 command line, the client runs with `--binary-mode` (no backslash commands), and the session is
 opened `SET SESSION TRANSACTION READ ONLY` as an independent backstop.
 
-The readable surface is an allowlist of memory tables (default: `memories`, `memories_v`,
-`structured_memory`, `self_thoughts`, `self_inquiries`, `goal_tasks`, `goals`, `skills_used`,
-`lesson_audit`, `compaction_summaries`) — transcripts, screenshots and tool-call logs are not
-readable. Results are bounded: at most 200 rows, 512 characters per cell, 8000 characters in
+The readable surface is an allowlist of memory tables. By default only the memory-record tables are
+readable: `memories`, `memories_v`, `structured_memory`, `self_thoughts`. The catalogue also
+knows the task, goal, skill, audit and compaction tables (`self_inquiries`, `goal_tasks`,
+`goals`, `skills_used`, `lesson_audit`, `compaction_summaries`), but those are refused unless an
+operator names them explicitly in the `allowedTables` setting — the plugin's stated purpose is a
+memory stack, so task and goal tables are opt-in. Transcripts, screenshots and tool-call logs are
+never readable. Results are bounded: at most 100 rows, 512 characters per cell, 8000 characters in
 total, and a requested `limit` is clamped down to that cap.
 
 ### `memory_vector_search`
@@ -122,7 +125,7 @@ npm run e2e
 It asserts, among others: all four layers are probed, L3 MySQL is reachable, the L2
 experience store resolves inside the workspace, the authority search returns rows, the
 row count path works, an injection payload returns zero rows, a table outside the
-read allowlist is rejected, the row limit is clamped to 200, the L2 search returns
+read allowlist is rejected, the row limit is clamped to 100, the L2 search returns
 matches, that the key lookup returns rows while rejecting an empty key and an injection
 payload, and that the vector search returns points while rejecting an unknown payload field.
 

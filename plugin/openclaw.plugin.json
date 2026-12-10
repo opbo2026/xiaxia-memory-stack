@@ -2,7 +2,7 @@
   "id": "xiaxia-memory-stack",
   "name": "Xiaxia Memory Stack",
   "description": "Read-only access to a four-layer self-hosted memory stack (L1 file core, L2 FTS5 experience store, L3 MySQL authority store, L4 Qdrant vectors + cold archive) that sit alongside OpenClaw's official memory primitives.",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "configSchema": {
     "type": "object",
     "properties": {
@@ -39,7 +39,7 @@
         "items": {
           "type": "string"
         },
-        "description": "Tables the authority search may read. Defaults to the memory-record tables only (memories, memories_v, structured_memory, self_thoughts, ...)."
+        "description": "Tables the authority search may read. Defaults to the memory-record tables only (memories, memories_v, structured_memory, self_thoughts). The catalogue also knows task, goal, skill, audit and compaction tables (self_inquiries, goal_tasks, goals, skills_used, lesson_audit, compaction_summaries); those are refused unless an operator names them explicitly here, because the plugin is scoped to a memory stack."
       },
       "qdrantUrl": {
         "type": "string",

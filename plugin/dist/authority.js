@@ -112,8 +112,22 @@ export const AUTHORITY_TABLE_SPECS = {
         defaultOrder: "created_at",
     },
 };
-/** Tables the authority search may read. */
-export const DEFAULT_ALLOWED_TABLES = Object.keys(AUTHORITY_TABLE_SPECS);
+/**
+ * Memory-record tables the authority search may read by default.
+ *
+ * The catalogue above also holds task, goal, skill, audit and compaction tables.
+ * Those are outside the plugin's stated purpose (a memory stack), so they stay
+ * out of the default allowlist and an operator has to name them explicitly via
+ * the `allowedTables` config option before a query can reach them.
+ */
+export const DEFAULT_ALLOWED_TABLES = [
+    "memories",
+    "memories_v",
+    "structured_memory",
+    "self_thoughts",
+];
+/** Every catalogue table, for callers that want the full list. */
+export const ALL_CATALOGUE_TABLES = Object.keys(AUTHORITY_TABLE_SPECS);
 /** Columns that hold numbers; comparing them with a string would be a type error. */
 const NUMERIC_COLUMNS = new Set([
     "id", "version", "weight", "confidence", "gap_score", "confidence_of_gap", "trigger_count",
@@ -123,7 +137,7 @@ const NUMERIC_COLUMNS = new Set([
 ]);
 const MAX_FILTERS = 8;
 const MAX_TEXT_LENGTH = 200;
-const MAX_LIMIT = 200;
+const MAX_LIMIT = 100;
 const DEFAULT_LIMIT = 50;
 /**
  * Encodes a value as a SQL literal that needs no quoting and no escaping.

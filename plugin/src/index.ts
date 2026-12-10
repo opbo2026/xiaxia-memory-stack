@@ -450,7 +450,8 @@ export default defineToolPlugin({
       Type.Array(Type.String(), {
         description:
           "Tables the authority search may read. Defaults to the memory-record tables only " +
-          "(memories, memories_v, structured_memory, self_thoughts, ...).",
+          "(" + DEFAULT_ALLOWED_TABLES.join(", ") + "). Task, goal, skill, audit and compaction " +
+          "tables are refused unless they are named here explicitly.",
       }),
     ),
     qdrantUrl: Type.Optional(Type.String({ description: "Qdrant base URL. Default http://127.0.0.1:6333." })),
@@ -585,12 +586,19 @@ export default defineToolPlugin({
         "Search the L3 MySQL authority store with a structured, parameterized query " +
         "(no model call in the read path). Reads the row set the official memory index cannot " +
         "fully cover. Pick a table from the catalogue and filter on its columns; the plugin " +
-        "builds the read-only SELECT itself. Free-form SQL is not accepted.",
+        "builds the read-only SELECT itself. Free-form SQL is not accepted. " +
+        "Reads are restricted to the operator's allowlist: by default only the memory-record " +
+        "tables are readable (" + DEFAULT_ALLOWED_TABLES.join(", ") + "), and any other catalogue " +
+        "table (task, goal, skill, audit or compaction tables) is refused unless the operator " +
+        "has explicitly enabled it in the allowedTables setting. Queries are read-only, " +
+        "return at most 100 rows, and never write to the database.",
       parameters: Type.Object({
         table: Type.Optional(
           Type.String({
             description:
-              "Table to read. One of: " + DEFAULT_ALLOWED_TABLES.join(", ") + ". Default: memories.",
+              "Table to read. Readable by default: " + DEFAULT_ALLOWED_TABLES.join(", ") +
+              ". Other catalogue tables are refused unless the operator enabled them via the " +
+              "allowedTables setting. Default: memories.",
           }),
         ),
         columns: Type.Optional(

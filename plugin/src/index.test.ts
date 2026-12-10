@@ -25,6 +25,16 @@ describe("structured authority query builder", () => {
     expect(DEFAULT_ALLOWED_TABLES).not.toContain("sessions");
   });
 
+  it("keeps task, goal, skill and audit tables opt-in", () => {
+    for (const gated of [
+      "goal_tasks", "goals", "skills_used", "lesson_audit", "self_inquiries", "compaction_summaries",
+    ]) {
+      expect(DEFAULT_ALLOWED_TABLES).not.toContain(gated);
+      const built = buildAuthorityQuery({ table: gated });
+      expect(built.ok).toBe(false);
+    }
+  });
+
   it("builds a bounded SELECT for a catalogue table", () => {
     const built = buildAuthorityQuery({ table: "memories", limit: 10 });
     expect(built.ok).toBe(true);
@@ -33,11 +43,11 @@ describe("structured authority query builder", () => {
     expect(built.query.sql).toContain("LIMIT 10");
   });
 
-  it("caps the limit at 200 rows", () => {
+  it("caps the limit at 100 rows", () => {
     const built = buildAuthorityQuery({ table: "memories", limit: 100000 });
     expect(built.ok).toBe(true);
     if (!built.ok) return;
-    expect(built.query.sql).toContain("LIMIT 200");
+    expect(built.query.sql).toContain("LIMIT 100");
   });
 
   it("rejects tables outside the catalogue", () => {

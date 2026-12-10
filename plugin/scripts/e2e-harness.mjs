@@ -101,10 +101,17 @@ const deniedObj = await call("memory_authority_search", { table: "screenshots" }
 show("authority denied table", JSON.stringify(deniedObj), 300);
 check("non-allowlisted table rejected", deniedObj?.ok === false, String(deniedObj?.error).slice(0, 120));
 
+// 5b. catalogue tables outside the default memory-record allowlist must be refused
+// (task / goal / skill / audit tables are opt-in via the allowedTables setting).
+for (const gated of ["goal_tasks", "goals", "skills_used", "lesson_audit", "self_inquiries", "compaction_summaries"]) {
+  const gatedObj = await call("memory_authority_search", { table: gated, limit: 1 });
+  check(`default-allowlist refuses ${gated}`, gatedObj?.ok === false, String(gatedObj?.error).slice(0, 90));
+}
+
 // 6. limit clamp.
 const clampObj = await call("memory_authority_search", { table: "memories", limit: 100000 });
 show("authority limit clamp", JSON.stringify(clampObj).slice(0, 200), 200);
-check("limit clamped to <=200 rows", (clampObj?.rows?.length ?? 0) <= 200, `rows=${clampObj?.rows?.length}`);
+check("limit clamped to <=100 rows", (clampObj?.rows?.length ?? 0) <= 100, `rows=${clampObj?.rows?.length}`);
 
 // 7. L2 experience search.
 const expObj = await call("memory_experience_search", { query: "lesson", limit: 5 });

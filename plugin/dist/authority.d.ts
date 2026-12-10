@@ -32,8 +32,17 @@ export interface AuthorityTableSpec {
     defaultOrder: string;
 }
 export declare const AUTHORITY_TABLE_SPECS: Record<string, AuthorityTableSpec>;
-/** Tables the authority search may read. */
+/**
+ * Memory-record tables the authority search may read by default.
+ *
+ * The catalogue above also holds task, goal, skill, audit and compaction tables.
+ * Those are outside the plugin's stated purpose (a memory stack), so they stay
+ * out of the default allowlist and an operator has to name them explicitly via
+ * the `allowedTables` config option before a query can reach them.
+ */
 export declare const DEFAULT_ALLOWED_TABLES: string[];
+/** Every catalogue table, for callers that want the full list. */
+export declare const ALL_CATALOGUE_TABLES: string[];
 /**
  * Encodes a value as a SQL literal that needs no quoting and no escaping.
  *
